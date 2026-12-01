@@ -1510,20 +1510,24 @@ table.sheet tbody tr:hover .user-cell-copy {
   color: #047857;
   opacity: 1 !important;
 }
-.recipient-menu-btn svg {
+.recipient-chat-btn svg {
   width: 15px;
   height: 15px;
 }
-.recipient-menu-btn.has-comment {
-  background: #fb923c;
-  border-color: #ea580c;
-  color: #fff;
-  opacity: 1 !important;
+/* Chat: sempre à vista (discreto), cheio no hover da linha. Verde = conversa já
+   vinculada ao comprador. */
+.recipient-chat-btn { opacity: 0.55; }
+table.sheet tbody tr:hover .recipient-chat-btn,
+.recipient-chat-btn:focus-visible { opacity: 1; }
+.recipient-chat-btn.is-linked {
+  background: #dcfce7;
+  border-color: #86efac;
+  color: #166534;
 }
-.recipient-menu-btn.has-comment:hover {
-  background: #f97316;
-  border-color: #c2410c;
-  color: #fff;
+.recipient-chat-btn.is-linked:hover {
+  background: #bbf7d0;
+  border-color: #4ade80;
+  color: #14532d;
 }
 
 body.shopee-chat-open {
@@ -4995,17 +4999,27 @@ table.sheet tbody tr.row-grupo-fim th {
   table.sheet.sheet-compacta { width: 100%; }
   table.sheet.sheet-compacta thead tr:first-child { display: none; }
   table.sheet.sheet-compacta .header-row-2 th { top: 0; }
-  table.sheet.sheet-compacta td.cell-recipient { font-size: 14px; }
-  table.sheet.sheet-compacta .image-cell-wrap img { max-height: 48px; border-radius: 4px; }
-  /* Menu do destinatário (abre o chat): sempre visível e do tamanho do dedo. */
-  table.sheet.sheet-compacta .recipient-menu-btn {
-    width: 40px;
-    height: 40px;
+  table.sheet.sheet-compacta td.cell-recipient { font-size: 13px; }
+  table.sheet.sheet-compacta .image-cell-wrap img { max-height: 38px; border-radius: 4px; }
+  /* Botão do chat: sempre visível e fácil de acertar dentro da linha de 44 px. */
+  table.sheet.sheet-compacta .recipient-chat-btn {
+    width: 36px;
+    height: 36px;
     opacity: 1;
-    border-radius: 10px;
+    border-radius: 9px;
   }
-  table.sheet.sheet-compacta .recipient-menu-btn svg { width: 20px; height: 20px; }
-  table.sheet.sheet-compacta .user-cell-wrap { gap: 8px; }
+  table.sheet.sheet-compacta .recipient-chat-btn svg { width: 18px; height: 18px; }
+  table.sheet.sheet-compacta .user-cell-wrap { gap: 6px; }
+  /* Status (Pronto / Prévia / Aprovado): pílula curta, texto cortado se não couber. */
+  table.sheet.sheet-compacta td.status-cell { padding: 0; }
+  table.sheet.sheet-compacta .status-pill {
+    min-height: 0;
+    padding: 0 4px;
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   /* Copiar/apagar foto ficam invisíveis até o hover — no toque seriam alvo escondido. */
   table.sheet.sheet-compacta .image-cell-action { display: none; }
 

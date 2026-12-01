@@ -23,9 +23,10 @@ const PHOTO_COLUMN_WIDTH = 92
 const ROW_NUMBER_WIDTH = 44
 const DEFAULT_ROW_HEIGHT = 28
 // Celular: linha alta o bastante pra ver a foto e acertar o dedo.
-const ROW_HEIGHT_COMPACTA = 56
-const ROW_NUMBER_WIDTH_COMPACTA = 30
-const PHOTO_COLUMN_WIDTH_COMPACTA = 68
+const ROW_HEIGHT_COMPACTA = 44
+const ROW_NUMBER_WIDTH_COMPACTA = 28
+const PHOTO_COLUMN_WIDTH_COMPACTA = 56
+const STATUS_COLUMN_WIDTH_COMPACTA = 74
 const DEFAULT_COLUMN_WIDTH_OVERRIDES: Record<number, number> = {
   ...Object.fromEntries(PHOTO_COLUMN_INDICES.map((col) => [col, PHOTO_COLUMN_WIDTH])),
   1: 220, // B — Nome do Produto
@@ -188,11 +189,14 @@ export class GridView {
 
   /**
    * Colunas desenhadas. No computador, todas. No celular só o que serve pra fazer arte:
-   * nome do destinatário (com o menu que abre o chat) e as 3 primeiras fotos.
+   * nome do destinatário (com o botão do chat), as 2 primeiras fotos/prévias e o status
+   * (Pronto = arte feita, Prévia = já foi pro cliente, Aprovado…).
    */
   private colunasVisiveis(columnCount: number): number[] {
     if (!this.ehCompacta()) return Array.from({ length: columnCount }, (_, c) => c)
-    return [RECIPIENT_COLUMN_INDEX, ...this.photoColumnIndices.slice(0, 3)].filter((c) => c < columnCount)
+    return [RECIPIENT_COLUMN_INDEX, ...this.photoColumnIndices.slice(0, 2), STATUS_COLUMN_INDEX].filter(
+      (c) => c < columnCount,
+    )
   }
 
   setWorkbook(workbook: WorkbookData | null) {
@@ -660,6 +664,7 @@ export class GridView {
       if (compacta) {
         // Destinatário fica sem largura: com a tabela em 100% ele pega o que sobra da tela.
         if (this.imageColumnIndices.has(c)) col.style.width = `${PHOTO_COLUMN_WIDTH_COMPACTA}px`
+        else if (c === STATUS_COLUMN_INDEX) col.style.width = `${STATUS_COLUMN_WIDTH_COMPACTA}px`
       } else {
         const width = this.columnWidthOverrides[c] ?? sheet.columnWidths[c] ?? DEFAULT_COL_WIDTH
         col.style.width = `${width}px`
@@ -871,29 +876,32 @@ export class GridView {
       td.appendChild(wrap)
     } else if (col === RECIPIENT_COLUMN_INDEX && !isEditing) {
       td.classList.add('cell-user', 'cell-recipient')
-      const comment = style?.comment?.trim() ?? ''
       const wrap = document.createElement('div')
       wrap.className = 'user-cell-wrap'
       const text = document.createElement('span')
       text.className = 'user-cell-text'
       text.textContent = value == null ? '' : String(value)
       wrap.appendChild(text)
-      if (!this.readOnly) {
-        const menuBtn = document.createElement('button')
-        menuBtn.type = 'button'
-        menuBtn.className = 'user-cell-copy recipient-menu-btn' + (comment ? ' has-comment' : '')
-        menuBtn.title = 'Ações do destinatário'
-        menuBtn.innerHTML = `
-        <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-          <path d="M4 5.5h12M4 10h12M4 14.5h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" />
+      // Só o botão de chat: um toque abre a conversa do comprador.
+      const comprador = String(sheet.rows[row]?.[USER_COLUMN_INDEX] ?? '').trim()
+      if (!this.readOnly && comprador && this.callbacks.onChatRequest) {
+        const chatBtn = document.createElement('button')
+        chatBtn.type = 'button'
+        chatBtn.className = 'user-cell-copy recipient-chat-btn'
+        if (this.linkedChatUsernames.has(comprador.toLowerCase())) chatBtn.classList.add('is-linked')
+        chatBtn.title = 'Abrir chat'
+        chatBtn.setAttribute('aria-label', `Abrir chat de ${comprador}`)
+        chatBtn.innerHTML = `
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" />
         </svg>
       `
-        menuBtn.addEventListener('click', (event) => {
+        chatBtn.addEventListener('click', (event) => {
           event.stopPropagation()
           this.select(row, col)
-          this.openRecipientActionMenu(row, col, menuBtn, sheet, comment)
+          this.callbacks.onChatRequest?.(row, col)
         })
-        wrap.appendChild(menuBtn)
+        wrap.appendChild(chatBtn)
       }
       td.appendChild(wrap)
     } else if (this.imageColumnIndices.has(col)) {
@@ -1113,71 +1121,6 @@ export class GridView {
 
     const firstHeaderRow = this.root.querySelector('thead tr:first-child')
     firstHeaderRow?.children[col + 1]?.classList.add('is-active')
-  }
-
-  private openRecipientActionMenu(
-    row: number,
-    col: number,
-    anchor: HTMLElement,
-    sheet: SheetData,
-    comment: string,
-  ) {
-    document.querySelector('.recipient-menu-popover')?.remove()
-
-    const buyerUsername = String(sheet.rows[row]?.[USER_COLUMN_INDEX] ?? '').trim()
-    const linked =
-      Boolean(buyerUsername) && this.linkedChatUsernames.has(buyerUsername.toLowerCase())
-    const hasPreview = this.photoColumnIndices.some((photoCol) =>
-      Boolean(sheet.images[`${row}:${photoCol}`]),
-    )
-
-    const popover = document.createElement('div')
-    popover.className = 'recipient-menu-popover status-popover'
-
-    const addItem = (label: string, action: () => void) => {
-      const btn = document.createElement('button')
-      btn.type = 'button'
-      btn.textContent = label
-      btn.addEventListener('click', (event) => {
-        event.stopPropagation()
-        popover.remove()
-        action()
-      })
-      popover.appendChild(btn)
-    }
-
-    if (buyerUsername && this.callbacks.onChatRequest) {
-      addItem('Abrir chat', () => this.callbacks.onChatRequest?.(row, col))
-    }
-    if (this.callbacks.onPrintLabelRequest) {
-      addItem('Imprimir etiqueta', () => this.callbacks.onPrintLabelRequest?.(row, col))
-    }
-    if (linked && hasPreview && this.callbacks.onPreviewRequest) {
-      addItem('Enviar prévia', () => this.callbacks.onPreviewRequest?.(row, col))
-      addItem('Enviar prévia + aviso 24h', () => this.callbacks.onPreviewRequest?.(row, col, true))
-    }
-    addItem(comment ? 'Editar comentário' : 'Comentário', () =>
-      this.callbacks.onCommentRequest?.(row, col),
-    )
-
-    document.body.appendChild(popover)
-    const rect = anchor.getBoundingClientRect()
-    const popHeight = popover.offsetHeight
-    const popWidth = popover.offsetWidth
-    let top = rect.bottom + 4
-    let left = rect.right - popWidth
-    if (top + popHeight > window.innerHeight - 8) top = rect.top - popHeight - 4
-    if (left < 8) left = 8
-    popover.style.top = `${top}px`
-    popover.style.left = `${left}px`
-
-    const close = (event: MouseEvent) => {
-      if (!popover.contains(event.target as Node) && event.target !== anchor) {
-        popover.remove()
-        document.removeEventListener('mousedown', close)
-      }
-    }
-    window.setTimeout(() => document.addEventListener('mousedown', close), 0)
   }
 
   private openStatusPopover(row: number, col: number) {
