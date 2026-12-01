@@ -38,6 +38,8 @@ export interface PacoteModelo {
   criadoEm: string
   features: string[]
   modelos: Record<'cx' | 'cy' | 'gw' | 'rot' | 'uw', ModeloCatboost>
+  /** Ajuste fino pelo gosto recente da equipe (treino v3+): soma em cy, multiplica gw, por modo. */
+  calibracao?: Partial<Record<'coracao' | 'rosto', { cy: number; gw: number; n?: number }>>
   metricas: unknown
 }
 
@@ -140,10 +142,13 @@ export function preverEnquadramento(
 ): PrevisaoEnquadramento | null {
   const x = featuresEnquadramento(coracao, W, H, rostos)
   if (!x) return null
+  const cal = pacote.calibracao?.[coracao ? 'coracao' : 'rosto']
+  const calCy = Number.isFinite(cal?.cy) ? Math.max(-80, Math.min(80, cal!.cy)) : 0
+  const calGw = Number.isFinite(cal?.gw) ? Math.max(0.8, Math.min(1.25, cal!.gw)) : 1
   return {
     cx: preverArvores(pacote.modelos.cx, x),
-    cy: preverArvores(pacote.modelos.cy, x),
-    gw: Math.max(20, preverArvores(pacote.modelos.gw, x)),
+    cy: preverArvores(pacote.modelos.cy, x) + calCy,
+    gw: Math.max(20, preverArvores(pacote.modelos.gw, x) * calGw),
     rot: Math.max(-20, Math.min(20, preverArvores(pacote.modelos.rot, x))),
     uw: preverArvores(pacote.modelos.uw, x),
   }

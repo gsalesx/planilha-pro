@@ -305,6 +305,8 @@ async function gravarChatShopee(workbookId: string, orderKey: string, cells: str
     texto: m.type === 'image' ? '' : m.text,
     imagem: m.imageUrl ?? null,
     em: m.createdAt,
+    // Resposta a outra mensagem (o cliente citou uma foto): id da citada e a imagem, se for foto.
+    ...(m.quotedMessage ? { responde_a: m.quotedMessage.id, responde_imagem: m.quotedMessage.imageUrl ?? null } : {}),
   }))
   db.prepare(
     `INSERT INTO relatorio_chats (workbook_id, order_key, order_id, capturado_em, n_mensagens, mensagens_json)

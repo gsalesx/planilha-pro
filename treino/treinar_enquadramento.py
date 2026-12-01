@@ -9,6 +9,7 @@ treina com tudo e grava o modelo na planilha (POST /api/ia/modelo-enquadramento)
 
 As features e a geometria têm que bater 1:1 com server/src/enquadramento-modelo.ts.
 """
+import calendar
 import json
 import math
 import os
@@ -26,6 +27,14 @@ SENHA = os.environ.get("IA_SENHA", "")
 # em vez da API, e grava o modelo novo em <pasta>/modelo-novo.json sem enviar nada.
 LOCAL = os.environ.get("TREINO_LOCAL", "")
 PESO_AJUSTADA = float(os.environ.get("PESO_AJUSTADA", "3"))
+# Rascunho da IA aprovado sem mexer: 0 = fica fora (evita eco). >0 = entra com esse peso; sem
+# eles o treino só vê os rascunhos que a equipe corrigiu e aprende a "corrigir" todo mundo.
+PESO_APROVADA = float(os.environ.get("PESO_APROVADA", "0"))
+# Calibração: a equipe muda o gosto com o tempo (desde 24/11 desce o rosto ~20 px). Depois do
+# treino, mede o erro mediano de altura (cy) e de largura (gw) nos últimos CAL_DIAS dias, por
+# modo, e grava no pacote; o servidor soma/multiplica na previsão.
+CAL_DIAS = float(os.environ.get("CAL_DIAS", "7"))
+CAL_MINIMO = 30
 CANVAS = 900.0
 FEATURES = [
     "coracao", "aspecto", "n_grupo", "n_bons", "gx0", "gy0", "gx1", "gy1", "gw_rel", "gh_rel",
@@ -174,11 +183,18 @@ def montar_linhas(itens, ia_map=None):
         pedido = (it.get("pedido") or {}).get("order_key") or str(it["piece_id"])
         ia = (ia_map.get(f'{it["piece_id"]}:{it["slot"]}') or {}).get("ajuste")
         if ia and igual_ao_da_ia(a, ia):
-            # Aprovado sem mexer: a IA aprenderia com ela mesma (eco). Fica fora do treino.
-            pular("rascunho da IA aprovado sem mexer"); continue
-        origem = "ajustada" if ia else "operador"
-        peso = PESO_AJUSTADA if ia else 1.0
-        linhas.append({"f": f, "alvo": alvo, "modo": modo, "n": min(n, 3), "pedido": pedido, "origem": origem, "peso": peso})
+            if PESO_APROVADA <= 0:
+                # Aprovado sem mexer: a IA aprenderia com ela mesma (eco). Fica fora do treino.
+                pular("rascunho da IA aprovado sem mexer"); continue
+            origem, peso = "aprovada", PESO_APROVADA
+        elif ia:
+            origem, peso = "ajustada", PESO_AJUSTADA
+        else:
+            origem, peso = "operador", 1.0
+        linhas.append({
+            "f": f, "alvo": alvo, "modo": modo, "n": min(n, 3), "pedido": pedido, "origem": origem, "peso": peso,
+            "t": it.get("salvo_em") or 0,
+        })
     return linhas, pulos
 
 
@@ -236,6 +252,35 @@ def ajustar_todos(linhas):
     rec = [l for l in linhas if l["modo"] == "rosto"]
     ms["uw"] = treinar(np.array([l["f"] for l in rec]), np.array([l["alvo"]["uw"] for l in rec]), np.array([l.get("peso", 1.0) for l in rec]))
     return ms
+
+
+def calibrar(ms_ou_pacote, linhas):
+    """Erro mediano recente (cy somado, gw multiplicado) por modo. Sem dado suficiente: neutro."""
+    tmax = max((l.get("t") or 0) for l in linhas)
+    rec = [l for l in linhas if l.get("t") and tmax - l["t"] < CAL_DIAS * 86400000 and l["origem"] != "aprovada"]
+    cal = {}
+    for modo in ("coracao", "rosto"):
+        ls = [l for l in rec if l["modo"] == modo]
+        if len(ls) < CAL_MINIMO:
+            cal[modo] = {"cy": 0.0, "gw": 1.0, "n": len(ls)}
+            continue
+        pv = prever_pacote(ms_ou_pacote, ls) if isinstance(ms_ou_pacote, dict) and "modelos" in ms_ou_pacote else prever_modelos(ms_ou_pacote, ls)
+        cal[modo] = {
+            "cy": round(float(np.median([l["alvo"]["cy"] - p["cy"] for l, p in zip(ls, pv)])), 2),
+            "gw": round(float(np.median([l["alvo"]["gw"] / max(1.0, p["gw"]) for l, p in zip(ls, pv)])), 4),
+            "n": len(ls),
+        }
+    return cal
+
+
+def aplicar_cal(prev, linhas, cal):
+    if not cal:
+        return prev
+    out = []
+    for p, l in zip(prev, linhas):
+        c = cal.get(l["modo"]) or {}
+        out.append({**p, "cy": p["cy"] + c.get("cy", 0.0), "gw": p["gw"] * c.get("gw", 1.0)})
+    return out
 
 
 def prever_pacote(pacote, linhas):
@@ -318,17 +363,34 @@ def main():
     teste = [l for l in linhas if l["pedido"] in corte]
 
     ms = ajustar_todos(treino)
-    m_modelo = metricas(teste, prever_modelos(ms, teste))
+    cal_treino = calibrar(ms, treino)
+    m_modelo = metricas(teste, aplicar_cal(prever_modelos(ms, teste), teste, cal_treino))
     m_regra = metricas(teste, baseline(treino, teste))
     resultado = {"treino": len(treino), "teste": len(teste), "regra_atual": m_regra, "modelo": m_modelo}
     if atual:
         # O modelo atual já viu parte deste teste no treino dele: a comparação o favorece.
-        resultado["modelo_atual"] = metricas(teste, prever_pacote(atual, teste))
+        resultado["modelo_atual"] = metricas(teste, aplicar_cal(prever_pacote(atual, teste), teste, atual.get("calibracao")))
+        # Comparação justa: só fotos salvas depois que o modelo atual foi treinado (ele nunca as
+        # viu). O modelo novo, para essa conta, treina só com o resto.
+        corte = calendar.timegm(time.strptime(atual["criadoEm"], "%Y-%m-%dT%H:%M:%SZ")) * 1000
+        novos = {l["pedido"] for l in linhas if (l.get("t") or 0) > corte}
+        if len(novos) >= 40:
+            nped = sorted(novos)
+            random.Random(7).shuffle(nped)
+            fora = set(nped[: len(nped) // 2])
+            tr2 = [l for l in linhas if l["pedido"] not in fora]
+            te2 = [l for l in linhas if l["pedido"] in fora]
+            ms2 = ajustar_todos(tr2)
+            resultado["fotos_novas"] = {
+                "n": len(te2),
+                "modelo_atual": metricas(te2, aplicar_cal(prever_pacote(atual, te2), te2, atual.get("calibracao"))).get("todos"),
+                "modelo_novo": metricas(te2, aplicar_cal(prever_modelos(ms2, te2), te2, calibrar(ms2, tr2))).get("todos"),
+            }
     aj = [l for l in teste if l["origem"] == "ajustada"]
     if aj:
         resultado["so_rascunhos_ajustados"] = {
             "n": len(aj),
-            "modelo_novo": metricas(aj, prever_modelos(ms, aj)).get("todos"),
+            "modelo_novo": metricas(aj, aplicar_cal(prever_modelos(ms, aj), aj, cal_treino)).get("todos"),
             "modelo_atual": metricas(aj, prever_pacote(atual, aj)).get("todos") if atual else None,
         }
     print("COMPARACAO", json.dumps(resultado, ensure_ascii=False, indent=1), flush=True)
@@ -340,6 +402,7 @@ def main():
         "criadoEm": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "features": FEATURES,
         "modelos": {k: compactar(final[k], X_check) for k in final},
+        "calibracao": calibrar(final, linhas),
         "metricas": {**resultado, "relatorio": {"registros": len(itens), "usados": len(linhas), "pulados": pulos}},
     }
     if LOCAL:

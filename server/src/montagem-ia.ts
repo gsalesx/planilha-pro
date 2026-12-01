@@ -316,6 +316,24 @@ interface PedidoLfm {
   observacao: string
 }
 
+/**
+ * Mensagem que é RESPOSTA a outra (o cliente segura a foto e escreve "só essa no coração"):
+ * diz a qual imagem ou texto ela responde. Sem isso, "essa" parece falar da última foto
+ * (pedido da Camilly, 07-12-2026: a resposta citava a foto 1 e a IA pôs a 2 no coração).
+ */
+function respondeA(m: ParsedChatMessage, numeroDaImagem: Map<string, number>, imagens: Imagem[]): string {
+  const q = m.quotedMessage
+  if (!q) return ''
+  const quem = q.fromBuyer ? 'do cliente' : 'da loja'
+  if (q.imageUrl) {
+    const base = (u: string) => (u.includes('@') ? u.slice(0, u.indexOf('@')) : u)
+    const n = numeroDaImagem.get(q.id) ?? imagens.find((i) => base(i.url) === base(q.imageUrl!))?.n
+    return n ? ` (respondendo à IMAGEM ${n})` : ` (respondendo a uma imagem ${quem} que não está na lista)`
+  }
+  const t = (q.text ?? '').trim().replace(/\s+/g, ' ')
+  return t && !/^\[\w+\]$/.test(t) ? ` (respondendo à mensagem ${quem}: "${t.slice(0, 80)}")` : ''
+}
+
 function textoDaConversa(msgs: ParsedChatMessage[], numeroDaImagem: Map<string, number>, imagens: Imagem[]): string {
   const linhas: string[] = []
   for (const m of msgs) {
@@ -323,9 +341,9 @@ function textoDaConversa(msgs: ParsedChatMessage[], numeroDaImagem: Map<string, 
     const n = m.imageUrl ? numeroDaImagem.get(m.id) : undefined
     if (n) {
       const img = imagens.find((i) => i.n === n)!
-      linhas.push(`${quem}: [IMAGEM ${n} — ${img.rostos.length} rosto(s)]`)
+      linhas.push(`${quem}${respondeA(m, numeroDaImagem, imagens)}: [IMAGEM ${n} — ${img.rostos.length} rosto(s)]`)
     } else if (m.text?.trim()) {
-      linhas.push(`${quem}: ${m.text.trim().replace(/\s+/g, ' ').slice(0, 300)}`)
+      linhas.push(`${quem}${respondeA(m, numeroDaImagem, imagens)}: ${m.text.trim().replace(/\s+/g, ' ').slice(0, 300)}`)
     }
   }
   return linhas.slice(-40).join('\n')
@@ -359,6 +377,8 @@ async function perguntarLfm(
     `EMOJIS: "❤️🔥" (coração e fogo lado a lado) são DOIS emojis, CORAÇÃO e FOGO; só é ` +
     `"CORAÇÃO ROSA COM FOGO" se o cliente pedir o coração pegando fogo.\n` +
     `Emojis do catálogo (use exatamente estes nomes): ${nomesEmoji.join(', ')}.\n\n` +
+    `RESPOSTA A UMA FOTO: "Cliente (respondendo à IMAGEM 2): só essa no coração" fala da IMAGEM 2, ` +
+    `mesmo que outra foto tenha chegado depois.\n` +
     `Conversa (mais antiga primeiro):\n${conversa}\n\n` +
     `Responda SÓ com JSON neste formato:\n` +
     `{"pecas":[{"peca":1,"fotos":[{"imagem":1,"formato":"recorte"}]}],"emojis":["CORAÇÃO"],"cor":"#000000 ou null","observacao":"pedido especial do cliente, se houver"}`
@@ -829,7 +849,17 @@ export async function conversaDoPedido(orderKey: string): Promise<Record<string,
     const desde = (criadoEmDoPedido(l.id) ?? Date.now() - 10 * 86_400_000) - 3 * 86_400_000
     mensagens = messages
       .filter((m) => (m.createdAt ?? 0) >= desde)
-      .map((m) => ({ cliente: m.fromBuyer, tipo: m.type, texto: m.text, imagem: m.imageUrl, em: m.createdAt }))
+      .map((m) => ({
+        cliente: m.fromBuyer,
+        tipo: m.type,
+        texto: m.text,
+        imagem: m.imageUrl,
+        em: m.createdAt,
+        // Resposta a outra mensagem: "essa" fala da imagem/texto citado, não da última foto.
+        ...(m.quotedMessage
+          ? { responde: { imagem: m.quotedMessage.imageUrl, texto: m.quotedMessage.imageUrl ? '' : m.quotedMessage.text, cliente: m.quotedMessage.fromBuyer } }
+          : {}),
+      }))
   }
   return {
     orderKey,
