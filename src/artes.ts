@@ -1,4 +1,5 @@
 import './style.css'
+import { acompanharTecladoVirtual } from './viewport-movel'
 
 import {
   addArtProjectPiece,
@@ -28,6 +29,8 @@ import {
 } from './api'
 import { openConfirmDialog, openPromptDialog } from './dialog'
 import { abrirPickerEditor } from './picker-editor'
+
+acompanharTecladoVirtual()
 
 /** Mesma paleta do picker de peças do chat Shopee (src/shopee-chat-panel.ts) — mantém as
  *  ferramentas de arte consistentes entre si. */

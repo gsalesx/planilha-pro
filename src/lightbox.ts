@@ -1,3 +1,5 @@
+import { instalarGestos } from './gestos'
+
 /** Visualizador de imagem em tela cheia com zoom/pan — extraído de grid.ts (preview de
  * fotos da planilha) pra ser reaproveitado em qualquer lugar (ex. foto do produto no
  * card do chat Shopee). */
@@ -16,7 +18,9 @@ export function openImageLightbox(url: string, fileName: string): void {
 
   const hint = document.createElement('span')
   hint.className = 'lightbox-hint'
-  hint.textContent = 'scroll: zoom · arraste: mover · duplo clique: reset · esc: fechar'
+  hint.textContent = window.matchMedia('(hover: none)').matches
+    ? 'pinça: zoom · arraste: mover · toque duplo: reset'
+    : 'scroll: zoom · arraste: mover · duplo clique: reset · esc: fechar'
 
   const figure = document.createElement('figure')
   figure.className = 'lightbox-figure'
@@ -47,8 +51,6 @@ export function openImageLightbox(url: string, fileName: string): void {
   let tx = 0
   let ty = 0
   let dragging = false
-  let lastX = 0
-  let lastY = 0
 
   const clampPan = () => {
     // Mantem a imagem dentro do wrap: |tx|<=overflowX/2 e |ty|<=overflowY/2.
@@ -95,27 +97,28 @@ export function openImageLightbox(url: string, fileName: string): void {
     zoomAtPoint(event.clientX, event.clientY, factor)
   }
 
-  const onMouseDown = (event: MouseEvent) => {
-    if (scale <= 1.001) return
-    event.preventDefault()
-    dragging = true
-    lastX = event.clientX
-    lastY = event.clientY
-    imgWrap.style.cursor = 'grabbing'
-  }
-  const onMouseMove = (event: MouseEvent) => {
-    if (!dragging) return
-    tx += event.clientX - lastX
-    ty += event.clientY - lastY
-    lastX = event.clientX
-    lastY = event.clientY
-    applyTransform()
-  }
-  const onMouseUp = () => {
-    if (!dragging) return
-    dragging = false
-    applyTransform()
-  }
+  // Mouse e dedo pelo mesmo caminho: 1 ponteiro arrasta (com zoom), pinça dá zoom.
+  const desligarGestos = instalarGestos(imgWrap, {
+    inicio: (dedos) => {
+      dragging = true
+      if (dedos === 1) imgWrap.style.cursor = scale > 1.001 ? 'grabbing' : 'zoom-in'
+    },
+    arrastar: (dx, dy) => {
+      if (scale <= 1.001) return
+      tx += dx
+      ty += dy
+      applyTransform()
+    },
+    pinca: (g) => {
+      tx += g.dx
+      ty += g.dy
+      zoomAtPoint(g.cx, g.cy, g.escala)
+    },
+    fim: () => {
+      dragging = false
+      applyTransform()
+    },
+  })
 
   const onDblClick = (event: MouseEvent) => {
     event.preventDefault()
@@ -148,18 +151,14 @@ export function openImageLightbox(url: string, fileName: string): void {
   const close = () => {
     overlay.remove()
     document.removeEventListener('keydown', onKey)
-    window.removeEventListener('mousemove', onMouseMove)
-    window.removeEventListener('mouseup', onMouseUp)
+    desligarGestos()
   }
 
   overlay.addEventListener('click', (event) => {
     if (event.target !== img) close()
   })
   imgWrap.addEventListener('wheel', onWheel, { passive: false })
-  imgWrap.addEventListener('mousedown', onMouseDown)
   imgWrap.addEventListener('dblclick', onDblClick)
-  window.addEventListener('mousemove', onMouseMove)
-  window.addEventListener('mouseup', onMouseUp)
   document.addEventListener('keydown', onKey)
 
   document.body.appendChild(overlay)

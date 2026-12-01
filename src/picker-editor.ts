@@ -8,6 +8,8 @@
  * espelha `render-foto.ts`: rotaciona → escala pra `width` → posiciona a
  * partir do centro com dx/dy.
  */
+import { instalarGestos } from './gestos'
+
 const CANVAS = 900
 /** Laranja da guia de corte — precisa destacar sobre pele, roupa e fundo claro. */
 const GUIA_COR = '#ff7a18'
@@ -169,7 +171,10 @@ export async function abrirPickerEditor(
               <canvas class="picker-editor-canvas picker-editor-canvas--saida" width="${CANVAS}" height="${CANVAS}"></canvas>
             </figure>
           </div>
-          <div class="picker-editor-dica">arraste: mover · roda: zoom · shift+roda: girar</div>
+          <div class="picker-editor-dica">
+            <span class="picker-editor-dica-mouse">arraste: mover · roda: zoom · shift+roda: girar</span>
+            <span class="picker-editor-dica-toque">1 dedo: mover · pinça: zoom · gire 2 dedos: girar</span>
+          </div>
         </div>
 
         <aside class="picker-editor-controles">
@@ -668,7 +673,7 @@ export async function abrirPickerEditor(
   }
 
   /* ---------------- interação no palco ---------------- */
-  function paraCanvas(ev: MouseEvent): { x: number; y: number } {
+  function paraCanvas(ev: { clientX: number; clientY: number }): { x: number; y: number } {
     const r = canvas.getBoundingClientRect()
     return {
       x: ((ev.clientX - r.left) / r.width) * CANVAS,
@@ -715,55 +720,135 @@ export async function abrirPickerEditor(
       c.fill()
     }
     c.restore()
-    desenhar()
+    agendarDesenho()
   }
 
-  let arrastando = false
-  let ultimo = { x: 0, y: 0 }
+  /**
+   * Redesenho no máximo uma vez por quadro: o dedo dispara pointermove a 60–120 Hz e
+   * cada `desenhar()` monta canvases de 900×900 — sem isso o celular engasga.
+   */
+  let quadroPendente = 0
+  function agendarDesenho(): void {
+    if (quadroPendente) return
+    quadroPendente = requestAnimationFrame(() => {
+      quadroPendente = 0
+      desenhar()
+    })
+  }
 
-  canvas.addEventListener('mousedown', (ev) => {
-    const p = paraCanvas(ev)
-    if (borrachaAtiva) {
-      guardarAntesDoTraco()
-      pincelEm(p)
-      arrastando = true
-      ultimo = p
-      return
-    }
-    arrastando = true
-    ultimo = p
-    canvas.style.cursor = 'grabbing'
+  /** Pixels de tela → pixels do canvas (o canvas é 900×900 mas aparece menor). */
+  function escalaTela(): number {
+    const r = canvas.getBoundingClientRect()
+    return r.width > 0 ? CANVAS / r.width : 1
+  }
+
+  /**
+   * Zoom e giro em volta de um ponto do canvas (o meio dos dois dedos), pra foto
+   * crescer/girar "debaixo dos dedos" e não em volta do centro do quadro.
+   * O giro mantém o tamanho aparente da foto: `width` é a largura da caixa
+   * rotacionada (igual ao PIL com expand), então sem compensar a foto encolheria
+   * perto de 45°.
+   */
+  function zoomGiroEm(px: number, py: number, fator: number, graus: number): void {
+    if (!fonte) return
+    const rotAntes = tamanhoRotacionado(fonte.naturalWidth, fonte.naturalHeight, ajuste.rotation)
+    const escalaAntes = (ajuste.width || rotAntes.w) / rotAntes.w
+    const escalaNova = Math.max(0.02, Math.min(12, escalaAntes * fator))
+    const f = escalaNova / escalaAntes
+    // Centro da foto relativo ao ponto de apoio, escalado e girado.
+    const rad = (graus * Math.PI) / 180
+    const vx = CANVAS / 2 + ajuste.dx - px
+    const vy = CANVAS / 2 + ajuste.dy - py
+    const gx = (vx * Math.cos(rad) - vy * Math.sin(rad)) * f
+    const gy = (vx * Math.sin(rad) + vy * Math.cos(rad)) * f
+    ajuste.dx = px + gx - CANVAS / 2
+    ajuste.dy = py + gy - CANVAS / 2
+    ajuste.rotation += graus
+    const rotDepois = tamanhoRotacionado(fonte.naturalWidth, fonte.naturalHeight, ajuste.rotation)
+    ajuste.width = Math.max(50, Math.round(escalaNova * rotDepois.w))
+  }
+
+  // Mouse, dedo e caneta pelo mesmo caminho (Pointer Events):
+  //  - 1 ponteiro: arrasta a foto (ou pinta, com a borracha ligada);
+  //  - 2 dedos: pinça = zoom, girar os dedos = gira, mover os dois = arrasta.
+  // Na borracha, o 2º dedo encerra o traço e passa a mexer na foto — dá pra aproximar
+  // pra apagar um detalhe sem desligar o pincel.
+  let pintando = false
+  /** O gesto atual já teve 2 dedos: voltar pra 1 não recomeça a pintar sem querer. */
+  let gestoTeveDoisDedos = false
+  let tipoPonteiro = 'mouse'
+
+  const desligarGestos = instalarGestos(canvas, {
+    inicio: (dedos, ev) => {
+      tipoPonteiro = ev.pointerType
+      if (dedos >= 2) {
+        gestoTeveDoisDedos = true
+        if (pintando) {
+          pintando = false
+          confirmarTraco()
+        }
+        cursor = null
+        return
+      }
+      if (gestoTeveDoisDedos) return // 2 → 1 dedo: segue só arrastando
+      if (borrachaAtiva) {
+        const p = paraCanvas(ev)
+        guardarAntesDoTraco()
+        pintando = true
+        cursor = p
+        pincelEm(p)
+        return
+      }
+      canvas.style.cursor = 'grabbing'
+    },
+    arrastar: (dx, dy, ev) => {
+      if (pintando) {
+        const p = paraCanvas(ev)
+        cursor = p
+        pincelEm(p)
+        return
+      }
+      const k = escalaTela()
+      ajuste.dx += dx * k
+      ajuste.dy += dy * k
+      agendarDesenho()
+    },
+    pinca: (g) => {
+      const r = canvas.getBoundingClientRect()
+      const k = escalaTela()
+      ajuste.dx += g.dx * k
+      ajuste.dy += g.dy * k
+      zoomGiroEm((g.cx - r.left) * k, (g.cy - r.top) * k, g.escala, g.rotacao)
+      sincronizarControles()
+      agendarDesenho()
+    },
+    fim: () => {
+      if (pintando) {
+        pintando = false
+        confirmarTraco()
+      }
+      gestoTeveDoisDedos = false
+      // No toque a bolinha da borracha some ao soltar (não há "passar por cima").
+      if (tipoPonteiro !== 'mouse') cursor = null
+      canvas.style.cursor = borrachaAtiva ? 'none' : 'grab'
+      sincronizarControles()
+      desenhar()
+    },
   })
-  // A bolinha da borracha precisa acompanhar o mouse mesmo sem botão pressionado.
-  canvas.addEventListener('mousemove', (ev) => {
-    if (!borrachaAtiva || arrastando) return
+
+  // A bolinha da borracha acompanha o mouse mesmo sem botão pressionado.
+  canvas.addEventListener('pointermove', (ev) => {
+    if (ev.pointerType !== 'mouse' || !borrachaAtiva || pintando || ev.buttons) return
     cursor = paraCanvas(ev)
-    desenhar()
+    agendarDesenho()
   })
-  canvas.addEventListener('mouseleave', () => {
-    if (!borrachaAtiva) return
+  canvas.addEventListener('pointerleave', (ev) => {
+    if (ev.pointerType !== 'mouse' || !borrachaAtiva || pintando) return
     cursor = null
     desenhar()
   })
-
-  window.addEventListener('mousemove', (ev) => {
-    if (!arrastando) return
-    const p = paraCanvas(ev)
-    if (borrachaAtiva) {
-      cursor = p
-      pincelEm(p)
-    } else {
-      ajuste.dx += p.x - ultimo.x
-      ajuste.dy += p.y - ultimo.y
-      desenhar()
-    }
-    ultimo = p
-  })
-  window.addEventListener('mouseup', () => {
-    if (tracoAtivo) confirmarTraco()
-    arrastando = false
-    canvas.style.cursor = borrachaAtiva ? 'none' : 'grab'
-  })
+  // Segurar o dedo na foto não pode abrir o menu "salvar imagem" do celular.
+  canvas.addEventListener('contextmenu', (ev) => ev.preventDefault())
 
   canvas.addEventListener(
     'wheel',
@@ -929,11 +1014,13 @@ export async function abrirPickerEditor(
     if (!arrastandoRot) return
     ajuste.rotation = anguloDoPonteiro(ev.clientX, ev.clientY)
     sincronizarControles()
-    desenhar()
+    agendarDesenho()
   })
-  discoRot.addEventListener('pointerup', () => {
+  const soltarDisco = () => {
     arrastandoRot = false
-  })
+  }
+  discoRot.addEventListener('pointerup', soltarDisco)
+  discoRot.addEventListener('pointercancel', soltarDisco)
 
   inZoom.addEventListener('input', () => {
     if (!fonte) return
@@ -1165,6 +1252,8 @@ export async function abrirPickerEditor(
   })
 
   function fechar(resultado: 'salvo' | 'cancelado' = 'cancelado'): void {
+    desligarGestos()
+    if (quadroPendente) cancelAnimationFrame(quadroPendente)
     overlay.remove()
     document.removeEventListener('keydown', onKey)
     resolver?.(resultado)

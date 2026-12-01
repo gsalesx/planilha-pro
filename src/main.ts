@@ -1,4 +1,5 @@
 import './style.css'
+import { acompanharTecladoVirtual } from './viewport-movel'
 
 import {
   AuthRequiredError,
@@ -59,6 +60,8 @@ import {
 } from './shopee-workbook'
 import { openShopeeChatPanel } from './shopee-chat-panel'
 import { FIXED_HEADERS, parseXlsx } from './xlsx-parser'
+
+acompanharTecladoVirtual()
 
 const POLL_INTERVAL_MS = 8000
 const ID_COL = 0

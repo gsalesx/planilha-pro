@@ -4588,3 +4588,452 @@ table.sheet tbody tr.row-grupo-fim th {
 .ia-muted { color: #94a3b8; font-size: 12px; }
 .ia-erro { color: #b91c1c; font-size: 13px; }
 .ia-aviso { max-width: 420px; margin: 80px auto; text-align: center; display: flex; flex-direction: column; gap: 12px; align-items: center; }
+
+/* ============================================================
+   Celular e toque (375–430 px) — tudo do mobile num lugar só.
+   - `(pointer: coarse)`: alvos de toque ≥ 44 px onde se toca muito (chat, peças,
+     editor, emojis, modais). Vale pra tablet também; a grade da planilha fica
+     com a densidade de sempre (o zoom dela já resolve).
+   - `(max-width: 640px)`: o layout muda — cabeçalho em faixas, painéis em tela
+     cheia, editor com a foto em cima e os controles rolando embaixo.
+   - `--vv-altura` / `--vv-topo` vêm de src/viewport-movel.ts (área visível acima do
+     teclado virtual). Só os painéis de tela cheia do celular usam.
+   ============================================================ */
+
+/* Dica do editor: o texto do mouse no computador, o do toque no celular. */
+.picker-editor-dica-toque { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .picker-editor-dica-mouse { display: none; }
+  .picker-editor-dica-toque { display: inline; }
+}
+
+/* Superfícies de gesto: o navegador não rola nem dá zoom na página por cima delas,
+   e segurar o dedo não abre o menu de "salvar imagem". */
+.picker-editor-canvas,
+.lightbox-img-wrap {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* A lista de artes soltas não pode exigir 340 px numa tela de 375. */
+.artes-pieces-list.shopee-chat-pieces-list {
+  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
+}
+
+@media (pointer: coarse) {
+  /* Chat */
+  .shopee-chat-close,
+  .shopee-chat-pieces-close { width: 44px; height: 44px; }
+  .shopee-chat-pieces-toggle { min-height: 48px; }
+  .shopee-chat-send { min-height: 44px; }
+  .shopee-chat-image-retry { min-width: 40px; min-height: 40px; }
+
+  /* Peças: fotos, formatos, campos */
+  .shopee-chat-piece-photo-actions { width: 100%; gap: 6px; }
+  .shopee-chat-piece-photo-pick { min-height: 40px; font-size: 12px; }
+  .shopee-chat-piece-photo-upload,
+  .shopee-chat-piece-photo-paste { width: 40px; height: 40px; font-size: 16px; border-radius: 8px; }
+  .shopee-chat-piece-photo-remove { width: 30px; height: 30px; font-size: 18px; top: 4px; right: 4px; }
+  .shopee-chat-piece-ajustar { min-height: 40px; font-size: 13px; border-radius: 8px; }
+  .shopee-chat-piece-crop { gap: 6px; }
+  .shopee-chat-piece-crop-opt { min-height: 34px; padding: 4px 10px; font-size: 12px; }
+  .shopee-chat-piece-delete { min-width: 40px; min-height: 40px; font-size: 16px; }
+  .shopee-chat-piece-copy-first { min-height: 40px; padding: 4px 10px; font-size: 12px; }
+  .shopee-chat-piece-row select { min-height: 44px; }
+  .shopee-chat-pieces-overlay-header .shopee-chat-piece-add,
+  .shopee-chat-ajustar-todas { min-height: 40px; }
+  .shopee-chat-pieces-confirm-bar .btn { min-height: 44px; justify-content: center; }
+
+  /* Emojis e cor */
+  .emoji-picker-favorites { gap: 6px; }
+  .emoji-picker-fav,
+  .emoji-picker-gallery-btn { width: 40px; height: 40px; border-radius: 8px; }
+  .emoji-picker-current-img { width: 32px; height: 32px; }
+  .emoji-picker-input { min-height: 44px; }
+  .color-picker { flex-wrap: wrap; gap: 8px; }
+  .color-picker-swatches { flex-wrap: wrap; gap: 8px; }
+  .color-swatch,
+  .color-custom { width: 36px; height: 36px; border-radius: 8px; font-size: 15px; }
+  .emoji-gallery-close { width: 44px; height: 44px; font-size: 24px; }
+  .emoji-gallery-search,
+  .emoji-gallery-upload-name,
+  .emoji-gallery-upload,
+  .emoji-gallery-mold-btn { min-height: 44px; }
+  .emoji-gallery-item { min-height: 76px; justify-content: center; }
+  .emoji-gallery-item img { width: 40px; height: 40px; }
+  .emoji-gallery-item span { font-size: 10px; }
+
+  /* Editor de foto */
+  .picker-editor-close { width: 44px; height: 44px; }
+  .picker-editor-modos button,
+  .picker-editor-rot-90 button,
+  .picker-editor-borracha button,
+  .picker-editor-controles .btn { min-height: 44px; }
+  .picker-editor-borracha button.in-borracha-desfazer,
+  .picker-editor-borracha button.in-borracha-refazer { flex-basis: 48px; font-size: 16px; }
+  .picker-editor-fundo-cores { gap: 8px; }
+  .picker-editor-fundo-cores .color-swatch,
+  .picker-editor-fundo-cores .color-custom { width: 40px; height: 40px; }
+  .picker-editor-fundo-cores .in-sem-borda { min-height: 40px; font-size: 12px; }
+
+  /* Sliders: trilho largo e polegar grande — o padrão do navegador é fino demais pro dedo. */
+  .picker-editor-controles input[type='range'] {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 44px;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  .picker-editor-controles input[type='range']::-webkit-slider-runnable-track {
+    height: 6px;
+    border-radius: 999px;
+    background: #cbd5e1;
+  }
+  .picker-editor-controles input[type='range']::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 28px;
+    height: 28px;
+    margin-top: -11px;
+    border-radius: 50%;
+    background: #0f172a;
+    border: 3px solid #fff;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.35);
+  }
+  .picker-editor-controles input[type='range']::-moz-range-track {
+    height: 6px;
+    border-radius: 999px;
+    background: #cbd5e1;
+  }
+  .picker-editor-controles input[type='range']::-moz-range-thumb {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #0f172a;
+    border: 3px solid #fff;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.35);
+  }
+  .picker-editor-controles input[type='range']:focus-visible::-webkit-slider-thumb {
+    outline: 3px solid #93c5fd;
+    outline-offset: 2px;
+  }
+
+  /* Modais, popovers e visualizador */
+  .modal-actions .btn,
+  .modal-card .btn { min-height: 44px; justify-content: center; }
+  .status-popover button { min-height: 44px; font-size: 14px; }
+  .filter-value { min-height: 40px; }
+  .lightbox-close { width: 44px; height: 44px; }
+}
+
+@media (max-width: 640px) {
+  /* Nada de rolagem lateral na página (a grade rola por dentro dela mesma). */
+  html { overflow-x: hidden; }
+  body { overflow-x: clip; }
+
+  /* iPhone dá zoom na página quando o campo focado tem menos de 16 px. */
+  input:not([type='range']):not([type='checkbox']):not([type='radio']):not([type='color']):not([type='file']),
+  select,
+  textarea { font-size: 16px; }
+
+  /* ---------- Cabeçalho verde: faixas em vez de uma linha só ----------
+     1ª: Voltar + ações (faixa que rola de lado)  2ª: nome/planilhas  3ª: busca */
+  .app-header {
+    height: auto;
+    min-height: var(--toolbar-height);
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .app-header .btn { min-height: 40px; white-space: nowrap; }
+  .app .app-header h1 { display: none; }
+  .app-header .toolbar-actions {
+    order: 1;
+    flex: 1 1 0;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .app-header .toolbar-actions::-webkit-scrollbar { display: none; }
+  .app-header .toolbar-actions > * { flex-shrink: 0; }
+  .app-header .review-badge { order: 2; }
+  .app-header .filename {
+    order: 3;
+    flex: 1 1 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* Planilha de marketplace: o seletor já diz qual é, o nome do arquivo sobra. */
+  .app-header:has(.sheet-switch:not([hidden])) .filename { display: none; }
+  .sheet-switch { order: 4; flex: 1 1 100%; overflow-x: auto; scrollbar-width: none; }
+  .sheet-switch-btn { flex: 1 0 auto; min-height: 36px; font-size: 13px; }
+  .search-box {
+    order: 5;
+    flex: 1 1 100%;
+    width: auto;
+    max-width: none;
+    margin-left: 0;
+    height: 40px;
+  }
+
+  /* Faixa de etiquetas/data/zoom: rola de lado em vez de espremer. */
+  .etiqueta-bar {
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 6px 10px;
+    gap: 8px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .etiqueta-bar::-webkit-scrollbar { display: none; }
+  .etiqueta-bar > *,
+  .etiqueta-controls > * { flex-shrink: 0; }
+  .etiqueta-btn,
+  .zoom-btn,
+  .date-select,
+  .date-delete-btn,
+  .pending-mutations-btn { min-height: 36px; }
+  .zoom-btn { min-width: 36px; }
+  .status-bar { padding-bottom: max(4px, env(safe-area-inset-bottom)); }
+
+  /* ---------- Minhas planilhas ---------- */
+  .workbooks-page .app-header h1 { flex: 1 1 auto; }
+  .workbooks-header-spacer { display: none; }
+  .workbooks-page .app-header .toolbar-actions { flex: 1 1 100%; order: 2; }
+  .workbooks-main { padding: 16px 12px 32px; }
+  .workbooks-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+
+  /* ---------- Painel do chat (Shopee/WhatsApp): tela cheia, acima do teclado ---------- */
+  .shopee-chat-backdrop {
+    top: var(--vv-topo, 0px);
+    bottom: auto;
+    height: var(--vv-altura, 100dvh);
+  }
+  .shopee-chat-panel { width: 100vw; box-shadow: none; }
+  .shopee-chat-header {
+    padding: 10px 12px 8px;
+    padding-top: max(10px, env(safe-area-inset-top));
+    align-items: center;
+  }
+  .shopee-chat-header-main { gap: 10px; }
+  .shopee-chat-avatar { width: 36px; height: 36px; font-size: 16px; border-radius: 10px; }
+  .shopee-chat-order-card { margin: 8px 12px 0; padding: 10px 12px; }
+  .shopee-chat-order-head { margin-bottom: 6px; }
+  .shopee-chat-order-body { gap: 10px; }
+  .shopee-chat-order-grid { gap: 6px 10px; }
+  .shopee-chat-order-product-photo { width: 52px; height: 52px; }
+  .shopee-chat-pieces-toggle { margin: 8px 12px 0; }
+  .shopee-chat-messages { padding: 12px; margin-top: 8px; }
+  .shopee-chat-bubble-wrap { max-width: 92%; }
+  .shopee-chat-bubble { font-size: 14px; }
+  .shopee-chat-image { max-height: 240px; }
+  .shopee-chat-compose {
+    padding: 8px 12px;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  .shopee-chat-input { min-height: 44px; max-height: 30vh; }
+  .shopee-chat-send { min-width: 76px; justify-content: center; }
+
+  /* Gaveta de peças: título + fechar em cima, ações embaixo dividindo a largura. */
+  .shopee-chat-pieces-overlay-header {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    padding: 10px 12px;
+    padding-top: max(10px, env(safe-area-inset-top));
+  }
+  .shopee-chat-pieces-overlay-header > span { flex: 1 1 0; order: 0; }
+  .shopee-chat-pieces-close { order: 1; }
+  .shopee-chat-pieces-overlay-header .shopee-chat-piece-add,
+  .shopee-chat-pieces-overlay-header .shopee-chat-ajustar-todas {
+    order: 2;
+    flex: 1 1 0;
+    margin: 0;
+    justify-content: center;
+    font-size: 13px;
+  }
+  .shopee-chat-pieces-overlay-body { padding: 12px 12px 16px; }
+  .shopee-chat-pieces-confirm-bar {
+    flex-wrap: wrap;
+    margin: 12px -12px 0;
+    padding: 10px 12px;
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  .shopee-chat-confirm-order,
+  .shopee-chat-pieces-confirmed { flex: 1 1 100%; }
+  .shopee-chat-gerar-previa,
+  .shopee-chat-baixar-artes { flex: 1 1 0; }
+  .shopee-chat-piece-card { padding: 10px; }
+  .shopee-chat-piece-head { flex-wrap: wrap; }
+  .shopee-chat-piece-molde { min-width: 0; overflow-wrap: anywhere; }
+  .shopee-chat-piece-row label { flex: 1 1 calc(50% - 5px); min-width: 0; }
+  .shopee-chat-piece-row select { width: 100%; }
+  .shopee-chat-piece-thumb { height: 120px; }
+  .emoji-picker { flex: 1 1 100%; }
+
+  /* Galeria de emojis: tela cheia */
+  .emoji-gallery-backdrop {
+    top: var(--vv-topo, 0px);
+    bottom: auto;
+    height: var(--vv-altura, 100dvh);
+    align-items: stretch;
+  }
+  .emoji-gallery-modal {
+    width: 100vw;
+    max-height: none;
+    border-radius: 0;
+    padding: 12px;
+    padding-top: max(12px, env(safe-area-inset-top));
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .emoji-gallery-grid { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; }
+
+  /* ---------- Modais ----------
+     Os de conteúdo (pendências, prévias, calendário, produtos) viram tela cheia;
+     confirmar/perguntar vira folha presa embaixo, perto do polegar. */
+  .modal-overlay {
+    align-items: flex-end;
+    top: var(--vv-topo, 0px);
+    bottom: auto;
+    height: var(--vv-altura, 100dvh);
+  }
+  .modal {
+    width: 100%;
+    max-width: none;
+    max-height: 100%;
+    overflow-y: auto;
+    border-radius: 14px 14px 0 0;
+    padding: 18px 16px;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+  .modal-actions { flex-wrap: wrap-reverse; }
+  .modal-actions .btn { flex: 1 1 auto; justify-content: center; }
+  .modal.modal-preview-picker,
+  .modal.modal-calendar,
+  .modal.modal-baixar-aprovados,
+  .modal-card,
+  .modal-wide {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    border-radius: 0;
+    overflow-y: auto;
+    padding-top: max(16px, env(safe-area-inset-top));
+  }
+  .preview-picker-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+
+  /* ---------- Editor de foto: tela cheia ----------
+     Foto em cima (onde se faz o gesto), resultado em miniatura no canto, controles
+     rolando embaixo e Resetar/Salvar sempre à vista no rodapé. */
+  .picker-editor-backdrop {
+    padding: 0;
+    top: var(--vv-topo, 0px);
+    bottom: auto;
+    height: var(--vv-altura, 100dvh);
+    align-items: stretch;
+  }
+  .picker-editor {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .picker-editor-header {
+    padding: 4px 6px 4px 14px;
+    padding-top: max(4px, env(safe-area-inset-top));
+    gap: 8px;
+  }
+  .picker-editor-body {
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+  .picker-editor-palco {
+    flex: none;
+    padding: 8px 10px 6px;
+    background: #f8fafc;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .picker-editor-duplo { display: block; position: relative; }
+  .picker-editor-duplo figure:first-child figcaption { display: none; }
+  .picker-editor-duplo .picker-editor-canvas {
+    width: 100%;
+    max-width: min(100%, calc(var(--vv-altura, 100dvh) * 0.46));
+  }
+  .picker-editor-duplo figure:last-child {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 84px;
+    pointer-events: none;
+  }
+  .picker-editor-duplo figure:last-child figcaption {
+    margin: 0 0 2px;
+    font-size: 9px;
+    color: #64748b;
+  }
+  .picker-editor-duplo figure:last-child .picker-editor-canvas {
+    border-color: #cbd5e1;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+  }
+  .picker-editor-dica { margin-top: 6px; }
+  .picker-editor-controles {
+    position: static;
+    width: auto;
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: 12px 14px 0;
+    gap: 14px;
+  }
+  .picker-editor-status { order: -1; }
+  .picker-editor-status:empty { display: none; }
+  .picker-editor-acoes {
+    padding: 10px 0;
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  .picker-editor-acoes .btn { min-height: 48px; font-size: 15px; }
+  .picker-editor-rot-wrap { flex-direction: row; align-items: center; gap: 14px; }
+  .picker-editor-rot-disco { flex: none; width: 104px; height: 104px; }
+  .picker-editor-rot-90 { flex: 1; }
+
+  /* ---------- Criador de artes (artes.html): lista em cima, arte embaixo ---------- */
+  .artes-page .app-header { flex-wrap: wrap; gap: 10px; padding: 10px 12px; }
+  .artes-page .app-header h1 { font-size: 1.05rem; }
+  .artes-body { flex-direction: column; }
+  .artes-sidebar {
+    width: auto;
+    max-height: 32dvh;
+    border-right: 0;
+    border-bottom: 1px solid #e2e8f0;
+    padding: 10px 12px;
+  }
+  .artes-project-item { min-height: 44px; }
+  .artes-main { padding: 14px 12px 32px; overflow: visible; }
+  .artes-project-actions { width: 100%; }
+  .artes-project-actions .btn { flex: 1 1 auto; justify-content: center; min-height: 44px; }
+
+  /* ---------- Visualizador de foto ---------- */
+  .lightbox-figure { max-width: 100vw; }
+  .lightbox-img-wrap { width: 100vw; height: 72dvh; }
+  .lightbox-figure figcaption {
+    max-width: calc(100vw - 24px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
