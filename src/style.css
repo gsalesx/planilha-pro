@@ -4594,11 +4594,22 @@ table.sheet tbody tr.row-grupo-fim th {
    - `(pointer: coarse)`: alvos de toque ≥ 44 px onde se toca muito (chat, peças,
      editor, emojis, modais). Vale pra tablet também; a grade da planilha fica
      com a densidade de sempre (o zoom dela já resolve).
-   - `(max-width: 640px)`: o layout muda — cabeçalho em faixas, painéis em tela
-     cheia, editor com a foto em cima e os controles rolando embaixo.
+   - `(max-width: 640px)`: o layout muda — cabeçalho com menu ☰ e filtro em gavetas,
+     grade só com destinatário + fotos (src/grid.ts), painéis em tela cheia, editor
+     com a foto em cima e os controles rolando embaixo.
    - `--vv-altura` / `--vv-topo` vêm de src/viewport-movel.ts (área visível acima do
      teclado virtual). Só os painéis de tela cheia do celular usam.
    ============================================================ */
+
+/* Menu ☰ e filtro: no computador as "gavetas" somem (display: contents) e o que está
+   dentro delas fica no cabeçalho e na faixa de etiquetas como sempre. */
+.gaveta-movel { display: contents; }
+.btn-icone-movel,
+.gaveta-movel-topo,
+.gaveta-movel-voltar,
+.gaveta-movel-secao,
+.filtro-movel-dica,
+.gaveta-movel-fundo { display: none; }
 
 /* Dica do editor: o texto do mouse no computador, o do toque no celular. */
 .picker-editor-dica-toque { display: none; }
@@ -4739,68 +4750,264 @@ table.sheet tbody tr.row-grupo-fim th {
   select,
   textarea { font-size: 16px; }
 
-  /* ---------- Cabeçalho verde: faixas em vez de uma linha só ----------
-     1ª: Voltar + ações (faixa que rola de lado)  2ª: nome/planilhas  3ª: busca */
-  .app-header {
-    height: auto;
-    min-height: var(--toolbar-height);
-    flex-wrap: wrap;
-    padding: 8px 10px;
-    gap: 8px;
+  :root {
+    --icone-conversa: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'/%3E%3C/svg%3E");
   }
-  .app-header .btn { min-height: 40px; white-space: nowrap; }
-  .app .app-header h1 { display: none; }
-  .app-header .toolbar-actions {
-    order: 1;
+
+  /* ---------- Cabeçalho verde: ☰ · nome da planilha · filtro ----------
+     Importar, baixar aprovados, Shopee/TikTok/Mercado Livre e Sair vão pro menu ☰;
+     data, status e etiquetas vão pro painel do filtro. A busca fica no computador. */
+  .app > .app-header {
+    height: auto;
+    min-height: 52px;
+    padding: 4px 4px;
+    padding-top: max(4px, env(safe-area-inset-top));
+    gap: 4px;
+  }
+  .app > .app-header > .btn-back,
+  .app > .app-header > h1 { display: none; }
+  .app-header .search-box { display: none; }
+  .app > .app-header .filename {
     flex: 1 1 0;
     min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-  }
-  .app-header .toolbar-actions::-webkit-scrollbar { display: none; }
-  .app-header .toolbar-actions > * { flex-shrink: 0; }
-  .app-header .review-badge { order: 2; }
-  .app-header .filename {
-    order: 3;
-    flex: 1 1 100%;
-    min-width: 0;
+    font-size: 15px;
+    font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* Planilha de marketplace: o seletor já diz qual é, o nome do arquivo sobra. */
-  .app-header:has(.sheet-switch:not([hidden])) .filename { display: none; }
-  .sheet-switch { order: 4; flex: 1 1 100%; overflow-x: auto; scrollbar-width: none; }
-  .sheet-switch-btn { flex: 1 0 auto; min-height: 36px; font-size: 13px; }
-  .search-box {
-    order: 5;
-    flex: 1 1 100%;
-    width: auto;
-    max-width: none;
-    margin-left: 0;
-    height: 40px;
+  .btn-icone-movel {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: #fff;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .btn-icone-movel svg { width: 22px; height: 22px; flex-shrink: 0; }
+  .btn-icone-movel:active,
+  .btn-icone-movel[aria-expanded='true'] { background: rgba(0, 0, 0, 0.18); }
+  .btn-filtro-movel { background: rgba(0, 0, 0, 0.14); }
+  .filtro-movel-resumo:empty { display: none; }
+
+  /* ---------- Gavetas laterais (menu à esquerda, filtro à direita) ---------- */
+  .gaveta-movel {
+    position: fixed;
+    top: var(--vv-topo, 0px);
+    height: var(--vv-altura, 100dvh);
+    width: min(86vw, 340px);
+    z-index: 1200;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 0 16px 16px;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+    background: #fff;
+    color: #0f172a;
+    box-shadow: 0 0 40px rgba(15, 23, 42, 0.25);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    visibility: hidden;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.22s;
+  }
+  .gaveta-movel-esq { left: 0; transform: translateX(-100%); }
+  .gaveta-movel-dir { right: 0; transform: translateX(100%); }
+  body[data-gaveta='menu'] #menu-movel,
+  body[data-gaveta='filtro'] #filtro-movel {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s;
+  }
+  .gaveta-movel-fundo {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 1190;
+    background: rgba(15, 23, 42, 0.45);
+  }
+  .gaveta-movel-fundo[hidden] { display: none; }
+  .gaveta-movel-topo {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 -16px;
+    padding: 6px 6px 6px 16px;
+    padding-top: max(6px, env(safe-area-inset-top));
+    background: #fff;
+    border-bottom: 1px solid #e2e8f0;
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .gaveta-movel-fechar {
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: #475569;
+    font-size: 26px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .gaveta-movel-fechar:active { background: #f1f5f9; }
+  .gaveta-movel-secao {
+    display: block;
+    margin: 0 0 -6px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #64748b;
   }
 
-  /* Faixa de etiquetas/data/zoom: rola de lado em vez de espremer. */
-  .etiqueta-bar {
-    justify-content: flex-start;
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding: 6px 10px;
-    gap: 8px;
-    -webkit-overflow-scrolling: touch;
+  /* Menu: lojas como lista, ações como botões cheios. */
+  #menu-movel .sheet-switch {
+    flex-direction: column;
+    gap: 4px;
+    padding: 4px;
+    background: #f1f5f9;
+    border-radius: 12px;
   }
-  .etiqueta-bar::-webkit-scrollbar { display: none; }
-  .etiqueta-bar > *,
-  .etiqueta-controls > * { flex-shrink: 0; }
-  .etiqueta-btn,
-  .zoom-btn,
-  .date-select,
-  .date-delete-btn,
+  #menu-movel .sheet-switch[hidden],
+  #menu-movel .gaveta-movel-secao:has(+ .sheet-switch[hidden]) { display: none; }
+  #menu-movel .sheet-switch-btn {
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 9px;
+    color: #334155;
+    font-size: 15px;
+    text-align: left;
+  }
+  #menu-movel .sheet-switch-btn.is-active {
+    background: #217346;
+    color: #fff;
+  }
+  #menu-movel .toolbar-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  #menu-movel .toolbar-actions .btn,
+  .gaveta-movel-voltar {
+    min-height: 46px;
+    justify-content: flex-start;
+    padding: 0 14px;
+    font-size: 15px;
+    border-radius: 10px;
+    white-space: nowrap;
+  }
+  .gaveta-movel-voltar {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    border: 1px solid #e2e8f0;
+    background: #fff;
+    color: #0f172a;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  /* O .btn do cabeçalho é branco sobre verde; na gaveta (fundo branco) inverte. */
+  #menu-movel .toolbar-actions .btn {
+    background: #fff;
+    color: #0f172a;
+    border: 1px solid #e2e8f0;
+    font-weight: 600;
+  }
+  #menu-movel .toolbar-actions .btn-primary {
+    background: #217346;
+    color: #fff;
+    border-color: #217346;
+  }
+  #menu-movel .toolbar-actions .btn:active { filter: brightness(0.95); }
+  /* Sair por último, separado das ações. */
+  #menu-movel #logout-btn { margin-top: 8px; color: #b91c1c; }
+
+  /* Filtro: data, status e etiquetas um embaixo do outro. */
+  #filtro-movel .date-select-wrap {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  #filtro-movel .date-select-wrap[hidden] { display: none; }
+  #filtro-movel .date-select-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #64748b;
+  }
+  #filtro-movel .date-select { width: 100%; min-height: 46px; border-radius: 10px; }
+  #filtro-movel .date-delete-btn { display: none; }
+  #filtro-movel .etiqueta-controls {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  #filtro-movel .etiqueta-bar-divider { display: none; }
+  #filtro-movel .etiqueta-bar-label {
+    grid-column: 1 / -1;
+    margin-top: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #64748b;
+  }
+  #filtro-movel .etiqueta-btn {
+    min-height: 46px;
+    justify-content: flex-start;
+    padding: 0 12px;
+    font-size: 14px;
+    border-radius: 10px;
+  }
+  .filtro-movel-dica { display: block; margin: -6px 0 0; font-size: 12px; color: #64748b; }
+
+  /* Faixa de etiquetas: fica só pra mostrar Pendências quando houver. */
+  .etiqueta-bar { padding: 6px 10px; justify-content: flex-start; }
+  .etiqueta-bar > #selection-count,
+  .etiqueta-bar > .zoom-controls,
+  .etiqueta-bar > .etiqueta-bar-divider,
+  .etiqueta-bar > span:not([class]):not([id]) { display: none !important; }
+  .etiqueta-bar:not(:has(> .pending-mutations-btn:not([hidden]))) {
+    padding: 0;
+    border-bottom: 0;
+  }
   .pending-mutations-btn { min-height: 36px; }
-  .zoom-btn { min-width: 36px; }
   .status-bar { padding-bottom: max(4px, env(safe-area-inset-bottom)); }
+
+  /* ---------- Grade: lista vertical (destinatário + fotos), sem zoom ---------- */
+  .sheet-wrap { zoom: 1; overflow-x: hidden; }
+  table.sheet.sheet-compacta { width: 100%; }
+  table.sheet.sheet-compacta thead tr:first-child { display: none; }
+  table.sheet.sheet-compacta .header-row-2 th { top: 0; }
+  table.sheet.sheet-compacta td.cell-recipient { font-size: 14px; }
+  table.sheet.sheet-compacta .image-cell-wrap img { max-height: 48px; border-radius: 4px; }
+  /* Menu do destinatário (abre o chat): sempre visível e do tamanho do dedo. */
+  table.sheet.sheet-compacta .recipient-menu-btn {
+    width: 40px;
+    height: 40px;
+    opacity: 1;
+    border-radius: 10px;
+  }
+  table.sheet.sheet-compacta .recipient-menu-btn svg { width: 20px; height: 20px; }
+  table.sheet.sheet-compacta .user-cell-wrap { gap: 8px; }
+  /* Copiar/apagar foto ficam invisíveis até o hover — no toque seriam alvo escondido. */
+  table.sheet.sheet-compacta .image-cell-action { display: none; }
 
   /* ---------- Minhas planilhas ---------- */
   .workbooks-page .app-header h1 { flex: 1 1 auto; }
@@ -4840,23 +5047,40 @@ table.sheet tbody tr.row-grupo-fim th {
   .shopee-chat-input { min-height: 44px; max-height: 30vh; }
   .shopee-chat-send { min-width: 76px; justify-content: center; }
 
-  /* Gaveta de peças: título + fechar em cima, ações embaixo dividindo a largura. */
+  /* Gaveta de peças: só o título à esquerda e o fechar à direita. "Adicionar peça" e
+     "Ajustar todas" ficam no computador. */
   .shopee-chat-pieces-overlay-header {
-    flex-wrap: wrap;
-    row-gap: 8px;
-    padding: 10px 12px;
-    padding-top: max(10px, env(safe-area-inset-top));
+    padding: 8px 8px 8px 14px;
+    padding-top: max(8px, env(safe-area-inset-top));
   }
-  .shopee-chat-pieces-overlay-header > span { flex: 1 1 0; order: 0; }
-  .shopee-chat-pieces-close { order: 1; }
+  .shopee-chat-pieces-overlay-header > span { flex: 1 1 0; min-width: 0; }
   .shopee-chat-pieces-overlay-header .shopee-chat-piece-add,
-  .shopee-chat-pieces-overlay-header .shopee-chat-ajustar-todas {
-    order: 2;
-    flex: 1 1 0;
-    margin: 0;
+  .shopee-chat-pieces-overlay-header .shopee-chat-ajustar-todas { display: none !important; }
+
+  /* Foto da peça: "Escolher da conversa" vira ícone, do mesmo tamanho dos outros dois. */
+  .shopee-chat-piece-photo-actions { justify-content: center; gap: 8px; }
+  .shopee-chat-piece-photo-pick {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    font-size: 0;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
     justify-content: center;
-    font-size: 13px;
   }
+  .shopee-chat-piece-photo-pick::before {
+    content: '';
+    width: 20px;
+    height: 20px;
+    background: currentColor;
+    -webkit-mask: var(--icone-conversa) center / contain no-repeat;
+    mask: var(--icone-conversa) center / contain no-repeat;
+  }
+  .shopee-chat-piece-photo-upload,
+  .shopee-chat-piece-photo-paste { width: 44px; height: 44px; }
   .shopee-chat-pieces-overlay-body { padding: 12px 12px 16px; }
   .shopee-chat-pieces-confirm-bar {
     flex-wrap: wrap;

@@ -102,10 +102,17 @@ function buildShell() {
   app.innerHTML = `
     <div class="app">
       <header class="app-header">
+        <button type="button" class="btn-icone-movel" id="menu-movel-btn" aria-label="Abrir menu" aria-controls="menu-movel" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none" /></svg>
+        </button>
         <button class="btn btn-back" id="back-btn" title="Voltar para Minhas planilhas">← Voltar</button>
         <h1>Planilha Pro</h1>
         <span class="review-badge" id="review-badge" hidden>Avaliação</span>
         <span class="filename" id="filename">Relatórios</span>
+        <div class="gaveta-movel gaveta-movel-esq" id="menu-movel" role="dialog" aria-modal="true" aria-label="Menu">
+        <div class="gaveta-movel-topo"><span>Menu</span><button type="button" class="gaveta-movel-fechar" data-fechar-gaveta aria-label="Fechar menu">×</button></div>
+        <button type="button" class="gaveta-movel-voltar" id="menu-movel-voltar">← Minhas planilhas</button>
+        <p class="gaveta-movel-secao">Loja</p>
         <nav class="sheet-switch" id="sheet-switch" aria-label="Trocar planilha">
           ${SHEET_SWITCH_TARGETS.map(
             (target) =>
@@ -118,6 +125,7 @@ function buildShell() {
           <span class="search-count" id="search-count" hidden></span>
           <div class="search-results" id="search-results" hidden></div>
         </div>
+        <p class="gaveta-movel-secao">Planilha</p>
         <div class="toolbar-actions">
           <label class="btn btn-primary" id="xlsx-update-label" title="Carrega um novo XLSX preservando edições manuais por ID do pedido">
             <input type="file" id="file-input" accept=".xlsx,.xls" hidden />
@@ -142,6 +150,11 @@ function buildShell() {
           </button>
           <button class="btn" id="logout-btn" title="Sair">Sair</button>
         </div>
+        </div>
+        <button type="button" class="btn-icone-movel btn-filtro-movel" id="filtro-movel-btn" aria-label="Filtros" aria-controls="filtro-movel" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none" /></svg>
+          <span class="filtro-movel-resumo" id="filtro-movel-resumo"></span>
+        </button>
       </header>
       <div id="shopee-action-banner" class="shopee-action-banner" hidden role="status" aria-live="polite"></div>
       <div class="etiqueta-bar" role="toolbar" aria-label="Etiquetas">
@@ -154,6 +167,8 @@ function buildShell() {
           <button type="button" class="zoom-btn" id="zoom-in" title="Aumentar zoom" aria-label="Aumentar zoom">+</button>
         </div>
         <span class="etiqueta-bar-divider" aria-hidden="true"></span>
+        <div class="gaveta-movel gaveta-movel-dir" id="filtro-movel" role="dialog" aria-modal="true" aria-label="Filtros">
+        <div class="gaveta-movel-topo"><span>Filtros</span><button type="button" class="gaveta-movel-fechar" data-fechar-gaveta aria-label="Fechar filtros">×</button></div>
         <div class="date-select-wrap" id="shopee-status-filter-wrap" hidden>
           <label class="date-select-label" for="shopee-status-select">Status:</label>
           <select class="date-select" id="shopee-status-select"></select>
@@ -185,6 +200,8 @@ function buildShell() {
             <span class="etiqueta-dot etiqueta-dot-empty"></span>Limpar
           </button>
         </span>
+        <p class="filtro-movel-dica">A etiqueta vale para a linha selecionada na lista.</p>
+        </div>
       </div>
       <div class="sheet-wrap" id="sheet-root"></div>
       <div class="status-bar">
@@ -192,8 +209,77 @@ function buildShell() {
         <span class="spacer"></span>
         <span id="status-counts"></span>
       </div>
+      <div class="gaveta-movel-fundo" id="gaveta-movel-fundo" hidden></div>
     </div>
   `
+  ligarGavetasMoveis()
+}
+
+/**
+ * Celular: menu ☰ (lojas, importar, baixar, sair) à esquerda e filtro (data, status,
+ * etiquetas) à direita. No computador as gavetas são `display: contents` e nada disso
+ * aparece — os mesmos elementos ficam no cabeçalho como sempre.
+ */
+function ligarGavetasMoveis(): void {
+  const fundo = el<HTMLDivElement>('#gaveta-movel-fundo')
+  const botoes: Record<'menu' | 'filtro', HTMLButtonElement> = {
+    menu: el<HTMLButtonElement>('#menu-movel-btn'),
+    filtro: el<HTMLButtonElement>('#filtro-movel-btn'),
+  }
+  const fechar = () => {
+    delete document.body.dataset.gaveta
+    fundo.hidden = true
+    botoes.menu.setAttribute('aria-expanded', 'false')
+    botoes.filtro.setAttribute('aria-expanded', 'false')
+  }
+  const abrir = (qual: 'menu' | 'filtro') => {
+    if (document.body.dataset.gaveta === qual) {
+      fechar()
+      return
+    }
+    fechar()
+    document.body.dataset.gaveta = qual
+    fundo.hidden = false
+    botoes[qual].setAttribute('aria-expanded', 'true')
+  }
+  botoes.menu.addEventListener('click', () => abrir('menu'))
+  botoes.filtro.addEventListener('click', () => abrir('filtro'))
+  fundo.addEventListener('click', fechar)
+  document.querySelectorAll<HTMLButtonElement>('[data-fechar-gaveta]').forEach((b) => b.addEventListener('click', fechar))
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && document.body.dataset.gaveta) fechar()
+  })
+  el<HTMLButtonElement>('#menu-movel-voltar').addEventListener('click', () => {
+    fechar()
+    el<HTMLButtonElement>('#back-btn').click()
+  })
+  // Escolheu uma loja ou uma ação do menu: fecha pra mostrar o resultado.
+  el<HTMLDivElement>('#menu-movel').addEventListener('click', (ev) => {
+    const alvo = (ev.target as HTMLElement).closest('.sheet-switch-btn, .toolbar-actions .btn')
+    if (alvo) fechar()
+  })
+  // Trocou a data ou o status: fecha e mostra a lista filtrada.
+  el<HTMLDivElement>('#filtro-movel').addEventListener('change', (ev) => {
+    if ((ev.target as HTMLElement).matches('select')) fechar()
+  })
+  window.matchMedia('(max-width: 640px)').addEventListener('change', (ev) => {
+    if (!ev.matches) fechar()
+  })
+
+  // O botão do filtro mostra a data escolhida (ex.: "01-12"), pra saber o que está na tela.
+  const data = el<HTMLSelectElement>('#date-select')
+  const resumo = el<HTMLSpanElement>('#filtro-movel-resumo')
+  const atualizarResumo = () => {
+    const visivel = !el<HTMLDivElement>('#date-select-wrap').hidden
+    const texto = visivel ? (data.selectedOptions[0]?.textContent ?? '').trim() : ''
+    // "01-12-2026 Seg" → "01/12"
+    const m = texto.match(/^(\d{2})-(\d{2})-\d{4}/)
+    resumo.textContent = m ? `${m[1]}/${m[2]}` : ''
+  }
+  data.addEventListener('change', atualizarResumo)
+  new MutationObserver(atualizarResumo).observe(data, { childList: true, subtree: true, attributes: true })
+  new MutationObserver(atualizarResumo).observe(el<HTMLDivElement>('#date-select-wrap'), { attributes: true, attributeFilter: ['hidden'] })
+  atualizarResumo()
 }
 
 function setStatusText(text: string) {

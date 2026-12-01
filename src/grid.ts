@@ -22,6 +22,10 @@ const DEFAULT_COL_WIDTH = 110
 const PHOTO_COLUMN_WIDTH = 92
 const ROW_NUMBER_WIDTH = 44
 const DEFAULT_ROW_HEIGHT = 28
+// Celular: linha alta o bastante pra ver a foto e acertar o dedo.
+const ROW_HEIGHT_COMPACTA = 56
+const ROW_NUMBER_WIDTH_COMPACTA = 30
+const PHOTO_COLUMN_WIDTH_COMPACTA = 68
 const DEFAULT_COLUMN_WIDTH_OVERRIDES: Record<number, number> = {
   ...Object.fromEntries(PHOTO_COLUMN_INDICES.map((col) => [col, PHOTO_COLUMN_WIDTH])),
   1: 220, // B — Nome do Produto
@@ -171,6 +175,24 @@ export class GridView {
     this.root = root
     this.callbacks = callbacks
     this.readOnly = options?.readOnly ?? false
+    // Celular: a grade troca de forma (só destinatário + fotos) ao cruzar 640 px.
+    this.telaCompacta.addEventListener('change', () => this.render())
+  }
+
+  /** Celular (≤ 640 px): a grade vira lista vertical — sem rolar pro lado. */
+  private readonly telaCompacta = window.matchMedia('(max-width: 640px)')
+
+  private ehCompacta(): boolean {
+    return this.telaCompacta.matches
+  }
+
+  /**
+   * Colunas desenhadas. No computador, todas. No celular só o que serve pra fazer arte:
+   * nome do destinatário (com o menu que abre o chat) e as 3 primeiras fotos.
+   */
+  private colunasVisiveis(columnCount: number): number[] {
+    if (!this.ehCompacta()) return Array.from({ length: columnCount }, (_, c) => c)
+    return [RECIPIENT_COLUMN_INDEX, ...this.photoColumnIndices.slice(0, 3)].filter((c) => c < columnCount)
   }
 
   setWorkbook(workbook: WorkbookData | null) {
@@ -627,14 +649,21 @@ export class GridView {
     const table = document.createElement('table')
     table.className = 'sheet'
 
+    const compacta = this.ehCompacta()
+    if (compacta) table.classList.add('sheet-compacta')
     const colgroup = document.createElement('colgroup')
     const rowNumberCol = document.createElement('col')
-    rowNumberCol.style.width = `${ROW_NUMBER_WIDTH}px`
+    rowNumberCol.style.width = `${compacta ? ROW_NUMBER_WIDTH_COMPACTA : ROW_NUMBER_WIDTH}px`
     colgroup.appendChild(rowNumberCol)
-    for (let c = 0; c < columnCount; c++) {
+    for (const c of this.colunasVisiveis(columnCount)) {
       const col = document.createElement('col')
-      const width = this.columnWidthOverrides[c] ?? sheet.columnWidths[c] ?? DEFAULT_COL_WIDTH
-      col.style.width = `${width}px`
+      if (compacta) {
+        // Destinatário fica sem largura: com a tabela em 100% ele pega o que sobra da tela.
+        if (this.imageColumnIndices.has(c)) col.style.width = `${PHOTO_COLUMN_WIDTH_COMPACTA}px`
+      } else {
+        const width = this.columnWidthOverrides[c] ?? sheet.columnWidths[c] ?? DEFAULT_COL_WIDTH
+        col.style.width = `${width}px`
+      }
       colgroup.appendChild(col)
     }
     table.appendChild(colgroup)
@@ -656,7 +685,8 @@ export class GridView {
     const corner = document.createElement('th')
     corner.className = 'corner'
     letterRow.appendChild(corner)
-    for (let c = 0; c < columnCount; c++) {
+    const colunas = this.colunasVisiveis(columnCount)
+    for (const c of colunas) {
       const th = document.createElement('th')
       th.className = 'col-letter'
       if (this.imageColumnIndices.has(c)) th.classList.add('cell-image-header')
@@ -673,7 +703,7 @@ export class GridView {
     nameRow.appendChild(nameCorner)
     const filters = this.activeSheetId ? this.filters.get(this.activeSheetId) : undefined
     const sort = this.activeSheetId ? this.sorts.get(this.activeSheetId) : undefined
-    for (let c = 0; c < columnCount; c++) {
+    for (const c of colunas) {
       const th = document.createElement('th')
       if (this.centeredColumns.has(c)) th.classList.add('cell-center')
       if (this.imageColumnIndices.has(c)) th.classList.add('cell-image-header')
@@ -746,7 +776,7 @@ export class GridView {
   ): HTMLTableRowElement {
     const tr = document.createElement('tr')
     tr.dataset.row = String(r)
-    tr.style.height = `${DEFAULT_ROW_HEIGHT}px`
+    tr.style.height = `${this.ehCompacta() ? ROW_HEIGHT_COMPACTA : DEFAULT_ROW_HEIGHT}px`
     if (sheet.rowFlags?.[r]?.disappeared) tr.classList.add('row-disappeared')
     if (numeroDoPedido === null) tr.classList.add('row-filha')
     if (grupo) tr.classList.add('row-grupo', `row-grupo-${grupo}`)
@@ -764,7 +794,7 @@ export class GridView {
     if (selectedRows.has(r)) rowNum.classList.add('is-active')
     tr.appendChild(rowNum)
 
-    for (let c = 0; c < columnCount; c++) {
+    for (const c of this.colunasVisiveis(columnCount)) {
       tr.appendChild(this.buildCell(sheet, r, c))
     }
     return tr
