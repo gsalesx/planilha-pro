@@ -818,8 +818,13 @@ router.post('/shopee/messages/start-conversation', requireAuth, async (req, res)
         : (sent as Record<string, unknown>)
     const conversationId =
       sentBody.conversation_id != null ? String(sentBody.conversation_id) : ''
+    // O id da conversa passa de 2^53: vindo como número no JSON, perde os últimos dígitos e
+    // apontaria para uma conversa que não existe. Nesse caso não grava o vínculo; a conversa
+    // entra pela sincronização do chat e getBuyerChatByUsername a encontra por lá.
+    const idExato =
+      typeof sentBody.conversation_id !== 'number' || Number.isSafeInteger(sentBody.conversation_id)
 
-    if (buyerUsername && conversationId) {
+    if (buyerUsername && conversationId && idExato) {
       linkBuyerChatFromWebchatMessage({ buyerUserId, buyerUsername, conversationId })
     }
 

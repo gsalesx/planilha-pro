@@ -290,6 +290,10 @@ export function getBuyerChatByToId(toId: number): ShopeeBuyerChatRow | undefined
 export function getBuyerChatByUsername(username: string): ShopeeBuyerChatRow | undefined {
   const name = username.trim()
   if (!name) return undefined
+  // Primeiro a conversa que o chat sincronizou: tem o id exato e existe mesmo antes de o
+  // cliente responder. O vínculo antigo fica de reserva.
+  const guardada = conversaGuardadaDoComprador(name)
+  if (guardada) return guardada
   const row = db
     .prepare(
       'SELECT buyer_user_id, buyer_username, conversation_id, updated_at FROM shopee_buyer_chats WHERE buyer_username = ? COLLATE NOCASE LIMIT 1',
@@ -301,6 +305,36 @@ export function getBuyerChatByUsername(username: string): ShopeeBuyerChatRow | u
   return {
     toId: row.buyer_user_id,
     buyerUsername: row.buyer_username,
+    conversationId: row.conversation_id,
+    updatedAt: row.updated_at,
+  }
+}
+
+/**
+ * Conversa que o chat da planilha já guardou para esse comprador (shopee_chat_conversas,
+ * preenchida pela sincronização do atendimento). Cobre a conversa aberta pela própria loja
+ * (mensagem do pedido, "Iniciar conversa") antes de o cliente responder, que antes ficava
+ * "sem chat vinculado" até alguém clicar em "Vincular conversas". E o id vem como texto da
+ * sincronização; o da resposta do envio passa por número no JSON e perde os últimos dígitos.
+ */
+function conversaGuardadaDoComprador(username: string): ShopeeBuyerChatRow | undefined {
+  let row: { to_id: number; to_name: string; conversation_id: string; updated_at: number } | undefined
+  try {
+    row = db
+      .prepare(
+        `SELECT to_id, to_name, conversation_id, updated_at FROM shopee_chat_conversas
+         WHERE to_name = ? COLLATE NOCASE AND to_id > 0
+         ORDER BY last_message_at DESC LIMIT 1`,
+      )
+      .get(username) as typeof row
+  } catch {
+    // Tabela do chat ainda não criada (banco novo): sem conversa guardada.
+    return undefined
+  }
+  if (!row) return undefined
+  return {
+    toId: row.to_id,
+    buyerUsername: row.to_name,
     conversationId: row.conversation_id,
     updatedAt: row.updated_at,
   }
