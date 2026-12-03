@@ -561,6 +561,85 @@ export async function sendChatImageMessage(params: {
 }
 
 /* ===========================================================
+   Chat — estado da conversa (lida, não lida, fixada)
+   =========================================================== */
+
+/**
+ * POST com o corpo já serializado. O id da conversa é int64 (19 dígitos): não cabe em
+ * Number e a Shopee recusa como string (param_error, conferido em 03/12/2026), então o
+ * número vai escrito direto no JSON.
+ */
+async function shopApiPostRaw(path: string, rawJson: string): Promise<ShopeeApiResponse> {
+  const auth = await ensureShopAuth()
+  const timestamp = Math.floor(Date.now() / 1000)
+  const sign = signShop(path, timestamp, auth.accessToken, auth.shopId)
+  const url = buildSignedUrl(path, sign, timestamp, {
+    access_token: auth.accessToken,
+    shop_id: auth.shopId,
+  })
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: rawJson,
+  })
+  return parseShopeeJson(response)
+}
+
+function idNumerico(valor: string, nome: string): string {
+  const id = String(valor ?? '').trim()
+  if (!/^\d{1,20}$/.test(id)) throw new Error(`${nome} inválido`)
+  return id
+}
+
+/** Marca a conversa como lida até `lastReadMessageId` (zera o contador na Shopee). */
+export async function readConversation(conversationId: string, lastReadMessageId: string): Promise<ShopeeApiResponse> {
+  const conv = idNumerico(conversationId, 'conversation_id')
+  const msg = idNumerico(lastReadMessageId, 'last_read_message_id')
+  return shopApiPostRaw(
+    '/api/v2/sellerchat/read_conversation',
+    `{"conversation_id":${conv},"last_read_message_id":"${msg}"}`,
+  )
+}
+
+/** Volta a conversa para não lida. */
+export async function unreadConversation(conversationId: string): Promise<ShopeeApiResponse> {
+  const conv = idNumerico(conversationId, 'conversation_id')
+  return shopApiPostRaw('/api/v2/sellerchat/unread_conversation', `{"conversation_id":${conv}}`)
+}
+
+export async function pinConversation(conversationId: string, pinned: boolean): Promise<ShopeeApiResponse> {
+  const conv = idNumerico(conversationId, 'conversation_id')
+  const path = pinned ? '/api/v2/sellerchat/pin_conversation' : '/api/v2/sellerchat/unpin_conversation'
+  return shopApiPostRaw(path, `{"conversation_id":${conv}}`)
+}
+
+/** Total de conversas não lidas, contado pela Shopee. */
+export async function getUnreadConversationCount(): Promise<number> {
+  const data = await shopApiGet('/api/v2/sellerchat/get_unread_conversation_count')
+  const body = assertShopeeOk(data as ShopeeApiResponse<Record<string, unknown>>, 'get_unread_conversation_count')
+  return Number(body.total_unread_count ?? 0) || 0
+}
+
+export async function getOneConversation(conversationId: string): Promise<ShopeeApiResponse> {
+  return shopApiGet('/api/v2/sellerchat/get_one_conversation', {
+    conversation_id: idNumerico(conversationId, 'conversation_id'),
+  })
+}
+
+/** Envia uma foto já hospedada pela Shopee (upload_image) e devolve a resposta crua. */
+export async function sendChatImageRaw(params: { toId: number; imageUrl: string }): Promise<ShopeeApiResponse> {
+  const toId = Number(params.toId)
+  if (!toId || toId <= 0) throw new Error('toId obrigatório')
+  const imageUrl = params.imageUrl.trim()
+  if (!imageUrl) throw new Error('imageUrl obrigatório')
+  return shopApiPost('/api/v2/sellerchat/send_message', {
+    to_id: toId,
+    message_type: 'image',
+    content: { image_url: imageUrl },
+  })
+}
+
+/* ===========================================================
    Organizar envio (logistics/ship_order) — atribui o rastreio
    =========================================================== */
 

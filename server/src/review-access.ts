@@ -43,7 +43,7 @@ export function maskRecipientInRow(row: unknown, sheetDate: string): unknown {
 }
 
 function isChatPath(path: string): boolean {
-  return /\/(?:conversations|buyer-chats|chat-history|messages|auto-greet|link-conversations|webchat-push|attachments)(?:\/|$)/.test(path)
+  return /\/(?:conversations|buyer-chats|chat-history|messages|auto-greet|link-conversations|webchat-push|attachments|atendimento)(?:\/|$)/.test(path)
 }
 
 function isLabelPath(path: string): boolean {

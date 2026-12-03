@@ -1,6 +1,8 @@
 import { newRunId, recordAudit } from './audit.js'
 import { maybeGreetOnReadyToShip } from './shopee-auto-greet.js'
+import { receberPushWebchat } from './shopee-chat-sync.js'
 import { linkBuyerChatFromWebchatMessage } from './shopee-link-conversations.js'
+import { mensagemDoPedidoNoPush } from './shopee-mensagem-pedido.js'
 import { importShopeeOrderBySn, shopeeOrderExists } from './shopee-order-sync.js'
 import { SHOPEE_WORKBOOK_ID } from './shopee-workbook.js'
 import { recordWebchatPushAttempt } from './shopee-webchat-push.js'
@@ -183,6 +185,14 @@ export async function processShopeePush(parsed: unknown, runIdIn?: string): Prom
 
   if (code === 10) {
     handleWebchatMessagePush(data, runId)
+    // Atendimento: guarda a mensagem e agenda a conferência da conversa (shopee-chat-sync.ts).
+    try {
+      receberPushWebchat(data)
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error)
+      console.warn('[shopee-push] falha ao guardar mensagem do chat', msg)
+      recordAudit({ source: 'push', runId, event: 'chat.push_falhou', level: 'error', detail: { code: 10, erro: msg } })
+    }
   }
 
   if (!PUSH_PROCESSING_ENABLED) {
@@ -192,7 +202,11 @@ export async function processShopeePush(parsed: unknown, runIdIn?: string): Prom
 
   if (code === 3) {
     await handleOrderStatusPush(data, runId)
-    await maybeGreetOnReadyToShip(extractOrderSn(data), extractStatus(data))
+    // Mensagem do pedido (cartão + instruções, uma vez por pedido pago): com a chave ligada é
+    // ela que age; o disparo único de teste só vale com a chave desligada, para nunca sair em dobro.
+    const orderSn = extractOrderSn(data)
+    const status = extractStatus(data)
+    if (!mensagemDoPedidoNoPush(orderSn, status)) await maybeGreetOnReadyToShip(orderSn, status)
     return
   }
   if (code === 8) {

@@ -4,6 +4,8 @@ Testa se dá pra **iniciar** uma conversa no chat da Shopee com um comprador que
 
 Adicionado em 2026-07-01 (commit `cee9606`).
 
+> O envio de verdade, para todo pedido pago, é a **mensagem do pedido** (`DOCS/shopee-mensagem-pedido.md`). Este disparo único só age com a chave dela **desligada**, para o mesmo pedido nunca receber duas vezes.
+
 ## Como funciona
 
 No push de status da Shopee (**code 3**, `order_status_push`), quando um pedido vira `READY_TO_SHIP` **e** o disparo está armado:

@@ -37,6 +37,7 @@ import { mlConfigured } from './mercadolivre-api.js'
 import { loadMercadoLivreAuth } from './mercadolivre-store.js'
 import { linkConversationsScan as mlLinkConversationsScan } from './mercadolivre-link-conversations.js'
 import artesRouter from './routes/artes.js'
+import atendimentoRouter from './routes/atendimento.js'
 import auditRouter from './routes/audit.js'
 import backupRouter from './routes/backup.js'
 import emojiCatalogRouter from './routes/emoji-catalog.js'
@@ -52,6 +53,8 @@ import pickerRouter, { limparArtesExpiradas } from './routes/picker.js'
 import piecesRouter from './routes/pieces.js'
 import resumoRouter from './routes/resumo.js'
 import shopeePushRouter, { handleShopeePushPost } from './routes/shopee-push.js'
+import { iniciarSincronizacaoChat } from './shopee-chat-sync.js'
+import { iniciarMensagemDoPedido } from './shopee-mensagem-pedido.js'
 import shopeeProductsRouter from './routes/shopee-products.js'
 import { runWithShopeeAccount, sandboxShopeeAccount } from './shopee-account.js'
 import shopeeTestRouter from './routes/shopee-test.js'
@@ -137,6 +140,7 @@ app.use('/api/shopee/sandbox', (req, res, next) => {
   })
 })
 app.use('/api', shopeeTestRouter)
+app.use('/api', atendimentoRouter)
 app.use('/api', shopeeProductsRouter)
 app.use('/api', parseIssuesRouter)
 app.use('/api', piecesRouter)
@@ -372,6 +376,13 @@ async function vincularConversasAuto(runId?: string): Promise<void> {
 
 setTimeout(() => void runShopeeRecentPoll(), 60_000)
 setInterval(() => void runShopeeRecentPoll(), SHOPEE_POLL_MS)
+
+// Atendimento (webchat): confere o chat da Shopee com o banco de tempos em tempos, como o
+// poll acima faz com os pedidos — o webhook cobre o tempo real, isto cobre o que ele não manda.
+iniciarSincronizacaoChat()
+// Mensagem do pedido (cartão + instruções para quem comprou): o push manda na hora e esta
+// checagem pega o pedido pago que ficou sem envio. Só age com a chave ligada na tela.
+iniciarMensagemDoPedido()
 
 // TikTok poll — independente do Shopee
 const TIKTOK_POLL_MS = 2 * 60 * 60 * 1000

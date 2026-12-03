@@ -12,6 +12,7 @@ export default defineConfig({
         emojiCatalog: resolve(__dirname, 'emoji-catalog.html'),
         artes: resolve(__dirname, 'artes.html'),
         ia: resolve(__dirname, 'ia.html'),
+        atendimento: resolve(__dirname, 'atendimento.html'),
       },
     },
   },
