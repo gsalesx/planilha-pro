@@ -190,6 +190,7 @@ const ORDEM_STATUS = [
   'Separado',
   'Pronto',
   'Prévia',
+  'Pré-aprovado',
   'Aprovado',
   'Em produção 1',
   'Em produção 2',

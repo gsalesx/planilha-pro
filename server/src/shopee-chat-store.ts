@@ -83,6 +83,13 @@ db.exec(`
   );
 `)
 
+// Pedidos do comprador com solicitação de cancelamento (IN_CANCEL): a conversa vai pra "Urgentes".
+try {
+  db.exec('ALTER TABLE shopee_chat_clientes ADD COLUMN em_cancelamento INTEGER NOT NULL DEFAULT 0')
+} catch {
+  /* coluna já existe */
+}
+
 /* ===========================================================
    Utilidades
    =========================================================== */
@@ -207,6 +214,25 @@ export function conversaDoComprador(compradorId: number): string {
   return row?.conversation_id ?? ''
 }
 
+/**
+ * Quando o comprador já usou o assistente de perguntas da Shopee, cada resposta da loja
+ * faz a Shopee soltar, segundos depois, uma mensagem `rich_text` em nome do comprador
+ * (conferido em produção: 6 s depois do envio, conteúdo vazio na API). Ela não é o
+ * comprador escrevendo; contar como dele deixava a conversa sempre em "Aguardando" e a
+ * rotina mandava a mesma resposta de novo a cada rodada.
+ */
+const JANELA_AUTOMATICA_MS = 2 * 60 * 1000
+const selUltimaDaLoja = db.prepare(
+  `SELECT MAX(created_at) AS em FROM shopee_chat_mensagens
+   WHERE conversation_id = ? AND from_buyer = 0 AND source != 'server'`,
+)
+
+export function ehAutomaticaDaShopee(conversationId: string, tipo: string, quandoMs: number): boolean {
+  if (tipo !== 'rich_text' || !quandoMs) return false
+  const ultima = (selUltimaDaLoja.get(conversationId) as { em: number | null } | undefined)?.em ?? 0
+  return ultima > 0 && quandoMs >= ultima && quandoMs - ultima <= JANELA_AUTOMATICA_MS
+}
+
 export type ResultadoConversa = 'nova' | 'mudou' | 'igual' | 'ignorada'
 
 /**
@@ -226,8 +252,9 @@ export function gravarConversaDaLista(row: Record<string, unknown>): ResultadoCo
   const latestId = texto(row.latest_message_id).trim()
   const latestType = texto(row.latest_message_type).trim()
   const latestText = textoDaMensagem(latestType, row.latest_message_content).slice(0, 300)
-  const latestFromBuyer = toId > 0 && Number(row.latest_message_from_id) === toId ? 1 : 0
   const lastAt = carimboParaMs(row.last_message_timestamp)
+  const latestFromBuyer =
+    toId > 0 && Number(row.latest_message_from_id) === toId && !ehAutomaticaDaShopee(id, latestType, lastAt) ? 1 : 0
   const agora = nowMs()
 
   const atual = lerConversa(id)
@@ -561,7 +588,7 @@ export function aplicarMensagemNaConversa(
     msg.id,
     msg.tipo,
     previa,
-    msg.fromBuyer ? 1 : 0,
+    msg.fromBuyer && !ehAutomaticaDaShopee(msg.conversationId, msg.tipo, msg.createdAt) ? 1 : 0,
     msg.createdAt,
     agora,
     msg.conversationId,
@@ -636,15 +663,16 @@ export function atualizarClientes(forcar = false): void {
   if (!forcar && agora - clientesAtualizadosEm < CLIENTES_VALIDADE_MS) return
   clientesAtualizadosEm = agora
   const caminho = `$[${MP_COL_USERNAME}]`
+  const caminhoCanal = `$[${MP_COL_MARKETPLACE_STATUS}]`
   db.transaction(() => {
     db.prepare('DELETE FROM shopee_chat_clientes').run()
     db.prepare(
-      `INSERT INTO shopee_chat_clientes (username, pedidos)
-       SELECT u, COUNT(*) FROM (
-         SELECT LOWER(TRIM(json_extract(row_json, ?))) AS u FROM orders
+      `INSERT INTO shopee_chat_clientes (username, pedidos, em_cancelamento)
+       SELECT u, COUNT(*), SUM(canal = 'IN_CANCEL') FROM (
+         SELECT LOWER(TRIM(json_extract(row_json, ?))) AS u, TRIM(json_extract(row_json, ?)) AS canal FROM orders
          WHERE workbook_id = ? AND parent_key IS NULL
        ) WHERE u IS NOT NULL AND u != '' GROUP BY u`,
-    ).run(caminho, SHOPEE_WORKBOOK_ID)
+    ).run(caminho, caminhoCanal, SHOPEE_WORKBOOK_ID)
   })()
 }
 
@@ -707,7 +735,7 @@ export function pedidosDoComprador(username: string): PedidoDoComprador[] {
    Lista e contagens
    =========================================================== */
 
-export type FiltroEstado = 'todas' | 'nao_lidas' | 'aguardando' | 'fixadas'
+export type FiltroEstado = 'todas' | 'nao_lidas' | 'aguardando' | 'fixadas' | 'urgentes'
 export type FiltroQuem = 'todos' | 'clientes' | 'perguntando'
 export type OrdemConversas = 'recentes' | 'antigas'
 
@@ -724,10 +752,19 @@ export interface FiltroConversas {
 
 export interface ConversaListada extends ConversaRow {
   pedidos: number
+  em_cancelamento: number
 }
 
 /** "Aguardando": a última mensagem é do comprador e ninguém marcou como resolvida depois dela. */
 const SQL_AGUARDANDO = "(c.latest_from_buyer = 1 AND c.latest_message_id != c.resolvida_message_id)"
+
+/**
+ * "Urgentes": o comprador tem pedido com solicitação de cancelamento (IN_CANCEL) e a
+ * conversa não foi marcada como resolvida depois da última mensagem. Às vezes é cliente
+ * que ficou sem resposta e ainda dá pra salvar o pedido. Sai quando o operador resolve
+ * ou quando o pedido deixa de estar em cancelamento.
+ */
+const SQL_URGENTE = '(COALESCE(k.em_cancelamento, 0) > 0 AND c.latest_message_id != c.resolvida_message_id)'
 
 function escaparLike(s: string): string {
   return s.replace(/[\\%_]/g, (ch) => `\\${ch}`)
@@ -739,6 +776,7 @@ function condicoes(f: Pick<FiltroConversas, 'estado' | 'quem' | 'busca'>): { whe
   if (f.estado === 'nao_lidas') where.push('c.unread_count > 0')
   if (f.estado === 'aguardando') where.push(SQL_AGUARDANDO)
   if (f.estado === 'fixadas') where.push('c.pinned = 1')
+  if (f.estado === 'urgentes') where.push(SQL_URGENTE)
   if (f.quem === 'clientes') where.push('k.username IS NOT NULL')
   if (f.quem === 'perguntando') where.push('k.username IS NULL')
   const q = f.busca.trim()
@@ -780,7 +818,7 @@ export function listarConversas(f: FiltroConversas): ConversaListada[] {
   const dir = desc ? 'DESC' : 'ASC'
   return db
     .prepare(
-      `SELECT c.*, COALESCE(k.pedidos, 0) AS pedidos
+      `SELECT c.*, COALESCE(k.pedidos, 0) AS pedidos, COALESCE(k.em_cancelamento, 0) AS em_cancelamento
        FROM shopee_chat_conversas c
        LEFT JOIN shopee_chat_clientes k ON k.username = LOWER(c.to_name)
        ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
@@ -795,6 +833,7 @@ export interface ContagensChat {
   naoLidas: number
   aguardando: number
   fixadas: number
+  urgentes: number
   clientes: number
   perguntando: number
 }
@@ -805,16 +844,25 @@ export function contarConversas(quem: FiltroQuem, estado: FiltroEstado): Contage
   const base = 'FROM shopee_chat_conversas c LEFT JOIN shopee_chat_clientes k ON k.username = LOWER(c.to_name)'
   const condQuem = quem === 'clientes' ? 'k.username IS NOT NULL' : quem === 'perguntando' ? 'k.username IS NULL' : '1=1'
   const condEstado =
-    estado === 'nao_lidas' ? 'c.unread_count > 0' : estado === 'aguardando' ? SQL_AGUARDANDO : estado === 'fixadas' ? 'c.pinned = 1' : '1=1'
+    estado === 'nao_lidas'
+      ? 'c.unread_count > 0'
+      : estado === 'aguardando'
+        ? SQL_AGUARDANDO
+        : estado === 'fixadas'
+          ? 'c.pinned = 1'
+          : estado === 'urgentes'
+            ? SQL_URGENTE
+            : '1=1'
   const porEstado = db
     .prepare(
       `SELECT COUNT(*) AS todas,
               COALESCE(SUM(c.unread_count > 0), 0) AS naoLidas,
               COALESCE(SUM(${SQL_AGUARDANDO}), 0) AS aguardando,
-              COALESCE(SUM(c.pinned = 1), 0) AS fixadas
+              COALESCE(SUM(c.pinned = 1), 0) AS fixadas,
+              COALESCE(SUM(${SQL_URGENTE}), 0) AS urgentes
        ${base} WHERE ${condQuem}`,
     )
-    .get() as { todas: number; naoLidas: number; aguardando: number; fixadas: number }
+    .get() as { todas: number; naoLidas: number; aguardando: number; fixadas: number; urgentes: number }
   const porQuem = db
     .prepare(
       `SELECT COALESCE(SUM(k.username IS NOT NULL), 0) AS clientes,

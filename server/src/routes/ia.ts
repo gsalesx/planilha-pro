@@ -20,7 +20,7 @@ import { MERCADOLIVRE_WORKBOOK_ID, SHOPEE_WORKBOOK_ID, TIKTOK_WORKBOOK_ID } from
 import { listPieces } from '../pieces.js'
 import { paginaRelatorio, resumoRelatorio } from '../relatorio-ajustes.js'
 import { carregarModelo, salvarModelo, type PacoteModelo } from '../enquadramento-modelo.js'
-import { conversaDoPedido, execucoesMontagem, miniaturaDoChat, montagensDoDia, montarComEscolha, pendentesDoDia, reenquadrarPedido, type EscolhaPedido } from '../montagem-ia.js'
+import { conversaDoPedido, execucoesMontagem, miniaturaDoChat, montagensDoDia, montarComEscolha, pendentesDoDia, rascunhosParaRever, reenquadrarPedido, type EscolhaPedido } from '../montagem-ia.js'
 
 const router = Router()
 
@@ -162,6 +162,12 @@ router.get('/ia/montagens', requireAuth, (req, res) => {
 router.get('/ia/pendentes', requireAuth, (req, res) => {
   const data = typeof req.query.data === 'string' ? req.query.data.trim() : ''
   res.json({ ok: true, pedidos: data ? pendentesDoDia(data) : [] })
+})
+
+/** GET /ia/rever?data= — rascunhos da IA com mensagem nova do cliente depois da montagem. */
+router.get('/ia/rever', requireAuth, (req, res) => {
+  const data = typeof req.query.data === 'string' ? req.query.data.trim() : ''
+  res.json({ ok: true, pedidos: data ? rascunhosParaRever(data) : [] })
 })
 
 /** GET /ia/conversa/:orderKey — peças + conversa recente do cliente. */

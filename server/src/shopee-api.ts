@@ -63,8 +63,15 @@ function buildSignedUrl(path: string, sign: string, timestamp: number, extra: Re
   return `${shopeeHost()}${path}?${params.toString()}`
 }
 
+/**
+ * Ids de mensagem e de conversa têm 19 dígitos e não cabem em Number: a resposta do
+ * send_message traz o message_id como número e o JSON.parse perderia os últimos dígitos.
+ * Esses campos viram texto antes do parse (os que já vêm como texto não mudam).
+ */
+const ID_GRANDE = /"(message_id|conversation_id|latest_message_id|last_read_message_id|quoted_message_id)"\s*:\s*(\d{16,})/g
+
 async function parseShopeeJson<T>(response: Response): Promise<ShopeeApiResponse<T>> {
-  const text = await response.text()
+  const text = (await response.text()).replace(ID_GRANDE, '"$1":"$2"')
   try {
     return JSON.parse(text) as ShopeeApiResponse<T>
   } catch {

@@ -90,6 +90,8 @@ const IA_ATENDIMENTO: ReadonlyArray<readonly [string, RegExp]> = [
   ['GET', /^\/atendimento\/conversas\/[^/]+\/mensagens$/],
   ['POST', /^\/atendimento\/conversas\/[^/]+\/atualizar$/],
   ['POST', /^\/atendimento\/conversas\/[^/]+\/mensagens$/],
+  // Só "Pré-aprovado" (cliente aprovou) e "Editar" (troca aceita); a rota recusa o resto.
+  ['POST', /^\/atendimento\/pedidos\/[^/]+\/status$/],
   // Só leitura do registro da mensagem do pedido, para acompanhar o envio.
   ['GET', /^\/atendimento\/mensagem-pedido$/],
 ]

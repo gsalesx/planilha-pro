@@ -14,7 +14,10 @@ import multer from 'multer'
 
 import { recordAudit } from '../audit.js'
 import { requestSessionRole, requireAuth } from '../auth.js'
+import { db } from '../db.js'
 import { env } from '../env.js'
+import { MP_COL_INTERNAL_STATUS } from '../marketplace-columns.js'
+import { SHOPEE_WORKBOOK_ID } from '../marketplace.js'
 import {
   pinConversation,
   readConversation,
@@ -37,8 +40,10 @@ import {
   TEXTO_PADRAO_DA_MENSAGEM,
 } from '../shopee-mensagem-pedido.js'
 import {
+  aplicarMensagemNaConversa,
   contarConversas,
   conversaDoComprador,
+  gravarMensagem,
   definirFixada,
   definirLida,
   definirNaoLida,
@@ -109,7 +114,8 @@ function url(valor: unknown): string | null {
    Formato que a tela recebe
    =========================================================== */
 
-function conversaParaTela(c: ConversaRow, pedidos: number) {
+function conversaParaTela(c: ConversaRow, pedidos: number, emCancelamento: number) {
+  const resolvida = c.resolvida_message_id !== '' && c.resolvida_message_id === c.latest_message_id
   return {
     id: c.conversation_id,
     compradorId: c.to_id,
@@ -118,7 +124,9 @@ function conversaParaTela(c: ConversaRow, pedidos: number) {
     naoLidas: c.unread_count,
     fixada: c.pinned === 1,
     aguardando: c.latest_from_buyer === 1 && c.latest_message_id !== c.resolvida_message_id,
-    resolvida: c.resolvida_message_id !== '' && c.resolvida_message_id === c.latest_message_id,
+    resolvida,
+    /** Comprador com pedido em solicitação de cancelamento e conversa ainda não resolvida. */
+    urgente: emCancelamento > 0 && !resolvida,
     pedidos,
     ultima: {
       id: c.latest_message_id,
@@ -206,7 +214,7 @@ function mensagemParaTela(m: MensagemRow, compradorId: number) {
    =========================================================== */
 
 function filtroEstado(v: unknown): FiltroEstado {
-  return v === 'nao_lidas' || v === 'aguardando' || v === 'fixadas' ? v : 'todas'
+  return v === 'nao_lidas' || v === 'aguardando' || v === 'fixadas' || v === 'urgentes' ? v : 'todas'
 }
 
 function filtroQuem(v: unknown): FiltroQuem {
@@ -240,7 +248,7 @@ router.get('/atendimento/conversas', requireAuth, (req, res) => {
   res.json({
     ok: true,
     versao: versaoDoChat(),
-    conversas: pagina.map((c) => conversaParaTela(c, c.pedidos)),
+    conversas: pagina.map((c) => conversaParaTela(c, c.pedidos, c.em_cancelamento)),
     proximo: temMais && ultima ? { cursorAt: ultima.last_message_at, cursorId: ultima.conversation_id } : null,
     contagens: contarConversas(quem, estado),
   })
@@ -275,7 +283,8 @@ router.get('/atendimento/conversas/:id', requireAuth, (req, res) => {
     return
   }
   const pedidos = pedidosDoComprador(conv.to_name)
-  res.json({ ok: true, conversa: conversaParaTela(conv, pedidos.length), pedidos })
+  const emCancelamento = pedidos.filter((p) => p.statusShopee === 'IN_CANCEL').length
+  res.json({ ok: true, conversa: conversaParaTela(conv, pedidos.length, emCancelamento), pedidos })
 })
 
 /** GET /api/atendimento/conversas/:id/mensagens?antesId= — do banco, em ordem de leitura. */
@@ -387,6 +396,39 @@ router.post('/atendimento/buscar-antigas', requireAuth, async (_req, res) => {
  * id e o carimbo da Shopee (o id vem como número de 19 dígitos na resposta do envio e
  * perderia precisão se fosse lido dali).
  */
+/**
+ * Guarda na hora a mensagem que a loja acabou de enviar, com o id e o carimbo que a
+ * Shopee devolveu no envio. Em conversa em que o comprador usou o assistente de perguntas
+ * da Shopee, o get_message não devolve as mensagens novas, e sem isto a resposta da loja
+ * nunca entrava no banco: a conversa ficava em "Aguardando" e a rotina respondia de novo.
+ */
+function guardarEnviada(conv: ConversaRow, data: ShopeeApiResponse, tipo: string, content: Record<string, unknown>): void {
+  try {
+    const shopId = loadShopeeAuth()?.shopId ?? 0
+    const r = (data.response && typeof data.response === 'object' ? data.response : {}) as Record<string, unknown>
+    const messageId = String(r.message_id ?? '').trim()
+    if (!shopId || !/^\d+$/.test(messageId)) return
+    const g = gravarMensagem(
+      {
+        message_id: messageId,
+        conversation_id: conv.conversation_id,
+        from_id: shopId,
+        from_shop_id: shopId,
+        to_id: conv.to_id,
+        message_type: String(r.message_type ?? '') || tipo,
+        content: r.content && typeof r.content === 'object' ? r.content : content,
+        created_timestamp: r.created_timestamp ?? Date.now(),
+        source: 'openapi',
+      },
+      shopId,
+      'envio',
+    )
+    if (g) aplicarMensagemNaConversa(g)
+  } catch (error) {
+    console.warn('[atendimento] não guardei a mensagem enviada:', mensagemDeErro(error))
+  }
+}
+
 async function conferirDepoisDoEnvio(conversationId: string): Promise<void> {
   try {
     await baixarMensagens(conversationId, { maxPaginas: 1 })
@@ -431,6 +473,7 @@ router.post('/atendimento/conversas/:id/mensagens', requireAuth, async (req, res
         quem: requestSessionRole(req) ?? 'owner',
       },
     })
+    guardarEnviada(conv, data, 'text', { text: texto })
     await conferirDepoisDoEnvio(conv.conversation_id)
     res.json({ ok: true })
   } catch (error) {
@@ -470,6 +513,7 @@ router.post('/atendimento/conversas/:id/foto', requireAuth, uploadFoto.single('f
       event: 'chat.enviada',
       detail: { conversationId: conv.conversation_id, comprador: conv.to_name, tipo: 'foto' },
     })
+    guardarEnviada(conv, data, 'image', { url: imageUrl })
     await conferirDepoisDoEnvio(conv.conversation_id)
     res.json({ ok: true })
   } catch (error) {
@@ -559,6 +603,84 @@ router.post('/atendimento/conversas/:id/resolver', requireAuth, (req, res) => {
   }
   definirResolvida(conv.conversation_id, req.body?.resolvida !== false)
   res.json({ ok: true })
+})
+
+/**
+ * Status que o atendimento muda sozinho, e de onde pode vir (regra do dono, 03/12/2026):
+ * - "Pré-aprovado": o cliente aprovou a prévia no chat; o operador confere e passa para Aprovado.
+ * - "Editar": o cliente pediu uma troca que a loja aceitou antes da produção.
+ * Qualquer outro caminho (produção, pronto, cancelado...) fica com a equipe.
+ */
+const STATUS_DO_ATENDIMENTO: Record<string, ReadonlySet<string>> = {
+  'Pré-aprovado': new Set(['Prévia']),
+  Editar: new Set(['Prévia', 'Aprovado', 'Pré-aprovado']),
+}
+
+/**
+ * POST /api/atendimento/pedidos/:orderKey/status { status, motivo } — usado pela rotina do
+ * atendimento (login `ia`). Só os caminhos de STATUS_DO_ATENDIMENTO; muda todas as linhas
+ * do pedido, como o PATCH da planilha, e grava no audit_log quem pediu e por quê.
+ */
+router.post('/atendimento/pedidos/:orderKey/status', requireAuth, (req, res) => {
+  const para = typeof req.body?.status === 'string' ? req.body.status.trim() : ''
+  const motivo = typeof req.body?.motivo === 'string' ? req.body.motivo.slice(0, 300) : ''
+  const origens = STATUS_DO_ATENDIMENTO[para]
+  if (!origens) {
+    res.status(400).json({ error: 'status deve ser "Pré-aprovado" ou "Editar"' })
+    return
+  }
+  const pedido = db
+    .prepare('SELECT id, row_json FROM orders WHERE workbook_id = ? AND order_key = ?')
+    .get(SHOPEE_WORKBOOK_ID, req.params.orderKey) as { id: string; row_json: string } | undefined
+  if (!pedido) {
+    res.status(404).json({ error: 'Pedido não encontrado' })
+    return
+  }
+  const statusDe = (linha: string) => {
+    try {
+      return String((JSON.parse(linha) as unknown[])[MP_COL_INTERNAL_STATUS] ?? '').trim()
+    } catch {
+      return ''
+    }
+  }
+  const de = statusDe(pedido.row_json)
+  if (de === para) {
+    res.json({ ok: true, de, para, mudou: false })
+    return
+  }
+  if (!origens.has(de)) {
+    res.status(409).json({ error: `O pedido está como "${de || 'vazio'}"; daí só a equipe muda.`, de })
+    return
+  }
+  const linhas = pedido.id
+    ? (db.prepare('SELECT order_key, row_json FROM orders WHERE workbook_id = ? AND id = ?').all(SHOPEE_WORKBOOK_ID, pedido.id) as Array<{ order_key: string; row_json: string }>)
+    : [{ order_key: req.params.orderKey, row_json: pedido.row_json }]
+  const agora = Date.now()
+  const quem = requestSessionRole(req) ?? 'api'
+  db.transaction(() => {
+    for (const l of linhas) {
+      if (statusDe(l.row_json) !== de) continue
+      const row = JSON.parse(l.row_json) as unknown[]
+      while (row.length <= MP_COL_INTERNAL_STATUS) row.push(null)
+      row[MP_COL_INTERNAL_STATUS] = para
+      db.prepare('UPDATE orders SET row_json = ?, updated_at = ? WHERE workbook_id = ? AND order_key = ?').run(
+        JSON.stringify(row),
+        agora,
+        SHOPEE_WORKBOOK_ID,
+        l.order_key,
+      )
+      recordAudit({
+        source: 'api',
+        event: 'status.alterado',
+        workbookId: SHOPEE_WORKBOOK_ID,
+        orderKey: l.order_key,
+        orderSn: pedido.id,
+        detail: { de, para, motivo, quem, origem: 'atendimento' },
+      })
+    }
+    db.prepare('UPDATE workbooks SET updated_at = ? WHERE id = ?').run(agora, SHOPEE_WORKBOOK_ID)
+  })()
+  res.json({ ok: true, de, para, mudou: true })
 })
 
 /* ===========================================================

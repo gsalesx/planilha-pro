@@ -9,6 +9,7 @@ export type StatusValue =
   | 'Editar'
   | 'Cancelado'
   | 'Aprovado'
+  | 'Pré-aprovado'
   | 'Sem fotos'
   | 'Prévia'
   | 'Concluído'

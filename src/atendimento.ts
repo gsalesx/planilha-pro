@@ -25,7 +25,7 @@ acompanharTecladoVirtual()
    Tipos (espelham conversaParaTela / mensagemParaTela do servidor)
    =========================================================== */
 
-type FiltroEstado = 'todas' | 'nao_lidas' | 'aguardando' | 'fixadas'
+type FiltroEstado = 'todas' | 'nao_lidas' | 'aguardando' | 'fixadas' | 'urgentes'
 type FiltroQuem = 'todos' | 'clientes' | 'perguntando'
 type Ordem = 'recentes' | 'antigas'
 
@@ -38,6 +38,8 @@ interface Conversa {
   fixada: boolean
   aguardando: boolean
   resolvida: boolean
+  /** Comprador com pedido em solicitação de cancelamento e conversa não resolvida. */
+  urgente: boolean
   pedidos: number
   ultima: { id: string; tipo: string; texto: string; doComprador: boolean; em: number }
   sincronizada: boolean
@@ -86,6 +88,7 @@ interface Contagens {
   naoLidas: number
   aguardando: number
   fixadas: number
+  urgentes: number
   clientes: number
   perguntando: number
 }
@@ -252,7 +255,7 @@ const estado = {
 function lerFiltrosSalvos(): void {
   try {
     const salvo = JSON.parse(localStorage.getItem(CHAVE_FILTROS) ?? '{}') as Record<string, unknown>
-    if (salvo.filtro === 'nao_lidas' || salvo.filtro === 'aguardando' || salvo.filtro === 'fixadas') estado.filtro = salvo.filtro
+    if (salvo.filtro === 'nao_lidas' || salvo.filtro === 'aguardando' || salvo.filtro === 'fixadas' || salvo.filtro === 'urgentes') estado.filtro = salvo.filtro
     if (salvo.quem === 'clientes' || salvo.quem === 'perguntando') estado.quem = salvo.quem
     if (salvo.ordem === 'antigas') estado.ordem = 'antigas'
   } catch {
@@ -475,7 +478,7 @@ function paramsDaLista(cursor?: Cursor | null): string {
 
 function assinar(conversas: Conversa[]): string {
   return conversas
-    .map((c) => `${c.id}:${c.ultima.id}:${c.naoLidas}:${c.fixada ? 1 : 0}${c.aguardando ? 1 : 0}${c.resolvida ? 1 : 0}:${c.pedidos}:${c.nome}`)
+    .map((c) => `${c.id}:${c.ultima.id}:${c.naoLidas}:${c.fixada ? 1 : 0}${c.aguardando ? 1 : 0}${c.resolvida ? 1 : 0}${c.urgente ? 1 : 0}:${c.pedidos}:${c.nome}`)
     .join('|')
 }
 
@@ -502,6 +505,9 @@ function htmlItem(c: Conversa): string {
     ? `<span class="atd-tag atd-tag-espera" title="A última mensagem é do comprador">esperando ${esc(haQuanto(c.ultima.em))}</span>`
     : ''
   const ok = c.resolvida ? '<span class="atd-tag atd-tag-bom">resolvida</span>' : ''
+  const urgente = c.urgente
+    ? '<span class="atd-tag atd-tag-urgente" title="Pedido com solicitação de cancelamento: responder antes dos outros">cancelamento</span>'
+    : ''
   return `
     <button type="button" class="${classes.join(' ')}" data-id="${esc(c.id)}">
       <span class="atd-avatar">${htmlAvatar(c)}</span>
@@ -515,7 +521,7 @@ function htmlItem(c: Conversa): string {
           <span class="atd-item-previa">${esc(previa)}</span>
           ${selo}
         </span>
-        <span class="atd-item-l3">${etiquetaPedidos(c.pedidos)}${espera}${ok}</span>
+        <span class="atd-item-l3">${urgente}${etiquetaPedidos(c.pedidos)}${espera}${ok}</span>
       </span>
     </button>`
 }
@@ -554,6 +560,7 @@ function renderFiltros(): void {
       ${rotulo}${total == null ? '' : `<span class="atd-chip-n${destaque && total > 0 ? ' is-destaque' : ''}">${fmtNumero.format(total)}</span>`}
     </button>`
   el.filtros.innerHTML =
+    chip('urgentes', 'Urgentes', n?.urgentes, true) +
     chip('todas', 'Todas', n?.todas) +
     chip('nao_lidas', 'Não lidas', n?.naoLidas, true) +
     chip('aguardando', 'Aguardando resposta', n?.aguardando, true) +

@@ -20,6 +20,8 @@ export const STATUS_OPTIONS: StatusOption[] = [
   { label: 'Editar', color: '#fca5a5' },
   { label: 'Cancelado', color: '#dc2626', textColor: '#ffffff' },
   { label: 'Aprovado', color: '#86efac' },
+  // Cliente aprovou no chat e o atendimento marcou; o operador confere e passa para Aprovado.
+  { label: 'Pré-aprovado', color: '#fde68a' },
   { label: 'Sem fotos', color: '#d1d5db' },
   { label: 'Prévia', color: '#c4b5fd' },
   { label: 'Concluído', color: '#4b5563', textColor: '#f9fafb' },

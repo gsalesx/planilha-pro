@@ -59,7 +59,7 @@ db.exec(`
 
 const LFM_URL = (process.env.LFM_URL || 'http://liquid-lfm:8080').replace(/\/$/, '')
 const CANVAS = 900
-const STATUS_INTOCAVEIS = new Set(['Prévia', 'Aprovado', 'Pronto', 'Cancelado', 'Editar', 'Em produção 1', 'Em produção 2', 'Em produção 3', 'Separado', 'Manual'])
+const STATUS_INTOCAVEIS = new Set(['Prévia', 'Pré-aprovado', 'Aprovado', 'Pronto', 'Cancelado', 'Editar', 'Em produção 1', 'Em produção 2', 'Em produção 3', 'Separado', 'Manual'])
 const CANAL_CANCELADO = new Set(['CANCELLED', 'IN_CANCEL', 'TO_RETURN'])
 const MAX_IMAGENS = 8
 
@@ -829,6 +829,54 @@ export function pendentesDoDia(data: string): unknown[] {
       status: (cells[MP_COL_INTERNAL_STATUS] ?? '').trim(),
       unidades: chaves.length,
       chatVinculado: Boolean(username && getBuyerChatByUsername(username)),
+    })
+  }
+  return out
+}
+
+/**
+ * Rascunhos da IA que o cliente "passou por cima": a última foto do pedido foi posta pela
+ * IA, ninguém mexeu depois, a arte ainda não saiu (sem prévia, fora de produção) e o
+ * cliente mandou mensagem depois da montagem (outra foto, outra escolha). A rotina lê a
+ * conversa e, se mudar a arte, monta de novo com `substituir: true`.
+ */
+export function rascunhosParaRever(data: string): unknown[] {
+  const linhas = db
+    .prepare(
+      `SELECT order_key, id, row_json FROM orders
+        WHERE workbook_id = ? AND sheet_date = ? AND parent_key IS NULL ORDER BY position`,
+    )
+    .all(SHOPEE_WORKBOOK_ID, data) as LinhaPedido[]
+  const out: unknown[] = []
+  for (const l of linhas) {
+    const cells = JSON.parse(l.row_json) as string[]
+    if (pedidoIntocavel(cells)) continue
+    const pecas: PieceWithPhotos[] = []
+    for (const chave of chavesDoPedido(l.order_key)) pecas.push(...ensurePieces(SHOPEE_WORKBOOK_ID, chave).pieces)
+    if (!pecas.some((p) => pecaTemFoto(p.id))) continue
+    if (!soMontagemDaIa(l.order_key, pecas)) continue
+    const username = (cells[MP_COL_USERNAME] ?? '').trim()
+    const chat = username ? getBuyerChatByUsername(username) : undefined
+    if (!chat) continue
+    const montagem = db
+      .prepare("SELECT criado_em FROM ia_montagens WHERE workbook_id = ? AND order_key = ? AND resultado = 'montado' ORDER BY id DESC LIMIT 1")
+      .get(SHOPEE_WORKBOOK_ID, l.order_key) as { criado_em: number } | undefined
+    if (!montagem) continue
+    const novas = db
+      .prepare(
+        `SELECT message_type AS tipo, text AS texto, created_at AS em FROM shopee_chat_mensagens
+          WHERE conversation_id = ? AND from_buyer = 1 AND created_at > ? ORDER BY created_at`,
+      )
+      .all(chat.conversationId, montagem.criado_em) as Array<{ tipo: string; texto: string; em: number }>
+    if (novas.length === 0) continue
+    out.push({
+      orderKey: l.order_key,
+      pedido: l.id,
+      cliente: username,
+      status: (cells[MP_COL_INTERNAL_STATUS] ?? '').trim(),
+      montadoEm: montagem.criado_em,
+      fotosNovas: novas.filter((m) => m.tipo === 'image' || m.tipo === 'image_with_text').length,
+      mensagensNovas: novas.map((m) => ({ tipo: m.tipo, texto: m.texto.slice(0, 200), em: m.em })),
     })
   }
   return out
