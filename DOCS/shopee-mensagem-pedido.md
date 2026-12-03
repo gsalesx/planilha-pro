@@ -38,6 +38,8 @@ O disparo único de teste (`DOCS/shopee-auto-greet.md`) continua existindo e só
 
 O `/api/atendimento/pulso` também traz `mensagemPedido: { ligado, pausado, enviadosHoje, limite }`.
 
+O login `ia` (rotina da IA) alcança só a leitura `GET /mensagem-pedido`, para acompanhar o registro. Ligar, configurar, retomar, checar e enviar à mão continuam só com o login da loja ou a API key. A lista do que o login `ia` alcança no atendimento está em `IA_ATENDIMENTO` (`server/src/review-access.ts`).
+
 ## Registro
 
 Cada pedido fica com `estado` (`enviado`, `falhou`, `pulado`, `processando`), `motivo` e `detalhe`:

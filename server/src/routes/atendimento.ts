@@ -13,7 +13,7 @@ import { Router, type Response } from 'express'
 import multer from 'multer'
 
 import { recordAudit } from '../audit.js'
-import { requireAuth } from '../auth.js'
+import { requestSessionRole, requireAuth } from '../auth.js'
 import { env } from '../env.js'
 import {
   pinConversation,
@@ -422,7 +422,14 @@ router.post('/atendimento/conversas/:id/mensagens', requireAuth, async (req, res
     recordAudit({
       source: 'manual',
       event: 'chat.enviada',
-      detail: { conversationId: conv.conversation_id, comprador: conv.to_name, tipo: 'texto', tamanho: texto.length },
+      // "quem": owner = pessoa na tela ou chave de API; ia = rotina da IA (login `ia`).
+      detail: {
+        conversationId: conv.conversation_id,
+        comprador: conv.to_name,
+        tipo: 'texto',
+        tamanho: texto.length,
+        quem: requestSessionRole(req) ?? 'owner',
+      },
     })
     await conferirDepoisDoEnvio(conv.conversation_id)
     res.json({ ok: true })

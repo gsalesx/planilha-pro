@@ -79,8 +79,25 @@ const IA_LEITURA = [
 ]
 
 /**
- * Login da IA vê só o Painel da IA (somente leitura). Os outros logins — inclusive o
- * dos operadores — nem enxergam as rotas /ia: o aprendizado fica invisível pra eles.
+ * Atendimento que a rotina da IA (login `ia`) usa: conferir o chat com a Shopee, ler as
+ * conversas e responder em texto. Lista fechada, por método e caminho. O resto do chat
+ * (foto, marcar, fixar, resolver, ligar/configurar a mensagem do pedido) continua barrado.
+ */
+const IA_ATENDIMENTO: ReadonlyArray<readonly [string, RegExp]> = [
+  ['POST', /^\/atendimento\/sincronizar$/],
+  ['GET', /^\/atendimento\/conversas$/],
+  ['GET', /^\/atendimento\/conversas\/[^/]+$/],
+  ['GET', /^\/atendimento\/conversas\/[^/]+\/mensagens$/],
+  ['POST', /^\/atendimento\/conversas\/[^/]+\/atualizar$/],
+  ['POST', /^\/atendimento\/conversas\/[^/]+\/mensagens$/],
+  // Só leitura do registro da mensagem do pedido, para acompanhar o envio.
+  ['GET', /^\/atendimento\/mensagem-pedido$/],
+]
+
+/**
+ * Login da IA vê o Painel da IA (somente leitura) e as rotas de atendimento da lista acima.
+ * Os outros logins — inclusive o dos operadores — nem enxergam as rotas /ia: o aprendizado
+ * fica invisível pra eles.
  * Devolve [status, mensagem] ou null se a rota pode seguir.
  */
 export function iaAccessBlock(method: string, path: string, role: SessionRole | null): [number, string] | null {
@@ -91,6 +108,7 @@ export function iaAccessBlock(method: string, path: string, role: SessionRole | 
   if (method === 'POST' && /^\/ia\/montar\/[^/]+$/.test(path)) return null
   if (method === 'POST' && path === '/ia/modelo-enquadramento') return null
   if (method === 'POST' && /^\/ia\/reenquadrar\/[^/]+$/.test(path)) return null
+  if (IA_ATENDIMENTO.some(([m, re]) => m === method && re.test(path))) return null
   if (method !== 'GET' && method !== 'HEAD') return [403, 'Este acesso é somente leitura.']
   if (rotaIa || IA_LEITURA.some((re) => re.test(path))) return null
   return [403, 'Este acesso é só do Painel da IA.']
