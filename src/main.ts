@@ -810,8 +810,7 @@ async function handleCellChange(changes: ChangeBatch) {
       const orderId = getOrderId(row) ?? orderKey
       if (!orderKey) return
       try {
-        const result = await patchOrderDelta(currentWorkbookId, orderKey, { cells })
-        serverUpdatedAt = Math.max(serverUpdatedAt, result.updatedAt)
+        await patchOrderDelta(currentWorkbookId, orderKey, { cells })
         setStatusText('Alteração salva')
       } catch (error) {
         addPendingMutation({
@@ -850,8 +849,7 @@ async function handleEtiqueta(color: string | null) {
       const orderId = getOrderId(row) ?? orderKey
       if (!orderKey) return
       try {
-        const result = await patchOrderDelta(currentWorkbookId, orderKey, { stylePatches: [stylePatch] })
-        serverUpdatedAt = Math.max(serverUpdatedAt, result.updatedAt)
+        await patchOrderDelta(currentWorkbookId, orderKey, { stylePatches: [stylePatch] })
         setStatusText('Etiqueta salva')
       } catch (error) {
         addPendingMutation({
@@ -900,8 +898,7 @@ function handleCommentRequest(row: number, col: number) {
         const orderId = getOrderId(row) ?? orderKey
         if (!orderKey) return
         try {
-          const result = await patchOrderDelta(currentWorkbookId, orderKey, { stylePatches: [stylePatch] })
-          serverUpdatedAt = Math.max(serverUpdatedAt, result.updatedAt)
+          await patchOrderDelta(currentWorkbookId, orderKey, { stylePatches: [stylePatch] })
           setStatusText('Comentário salvo')
         } catch (error) {
           addPendingMutation({
@@ -970,10 +967,9 @@ async function sendPreviewForRow(row: number, photoCol: number, withMessage = fa
     grid.render()
     await enqueueMutation(async () => {
       if (!currentWorkbookId) return
-      const result = await patchOrderDelta(currentWorkbookId, orderKey, {
+      await patchOrderDelta(currentWorkbookId, orderKey, {
         cells: [{ col: STATUS_COLUMN_INDEX, value: PREVIEW_SENT_STATUS }],
       })
-      serverUpdatedAt = Math.max(serverUpdatedAt, result.updatedAt)
       setStatusText('Prévia enviada')
     })
     if (withMessage) {
@@ -1166,7 +1162,6 @@ async function uploadAndSetImage(row: number, col: number, blob: Blob, fileName:
         if (!sheet) return
         sheet.images[`${row}:${col}`] = { url: result.url, fileName: safeName, updatedAt: result.updatedAt }
         grid.render()
-        serverUpdatedAt = Math.max(serverUpdatedAt, result.updatedAt)
         setStatusText(`Foto enviada (${Math.round(jpeg.size / 1024)} KB)`)
       } catch (error) {
         addPendingMutation({
@@ -1196,8 +1191,7 @@ async function deleteImageAt(row: number, col: number) {
   await enqueueMutation(async () => {
     if (!currentWorkbookId) return
     try {
-      const result = await deleteImage(currentWorkbookId, orderKey, col)
-      serverUpdatedAt = Math.max(serverUpdatedAt, result.updatedAt)
+      await deleteImage(currentWorkbookId, orderKey, col)
       setStatusText('Foto removida')
     } catch (error) {
       addPendingMutation({
@@ -1740,12 +1734,16 @@ function bindBackButton() {
 
 async function refreshFromServer(options: { force?: boolean } = {}): Promise<boolean> {
   if (!currentWorkbookId) return false
+  // Uma alteração local (status, célula, etiqueta) feita enquanto este GET estava no ar
+  // deixa a resposta velha: aplicá-la "desfazia" na tela a mudança recém-feita.
+  const geracaoNoInicio = localMutationGen
   try {
     const previousSelection = grid.getSelection()
     const response = await fetchWorkbook(
       currentWorkbookId,
       options.force ? undefined : serverUpdatedAt || undefined,
     )
+    if (localMutationGen !== geracaoNoInicio) return false
     if (response.unchanged) {
       serverUpdatedAt = response.updatedAt
       return true
@@ -1811,7 +1809,15 @@ function stopPolling() {
 }
 
 let inflightBatches = 0
+/**
+ * Sobe a cada alteração local. refreshFromServer descarta a resposta de um GET que estava
+ * no ar quando ela aconteceu. Depois de salvar, serverUpdatedAt NÃO avança para o
+ * updatedAt do PATCH: o próximo poll baixa tudo de novo, já com a alteração e com o que
+ * outros (push da Shopee, atendimento, outra aba) gravaram no meio-tempo.
+ */
+let localMutationGen = 0
 async function withPollingPaused<T>(fn: () => Promise<T>): Promise<T> {
+  localMutationGen++
   inflightBatches++
   stopPolling()
   try {
@@ -1825,6 +1831,7 @@ async function withPollingPaused<T>(fn: () => Promise<T>): Promise<T> {
 let mutationQueue: Promise<void> = Promise.resolve()
 
 function enqueueMutation(fn: () => Promise<void>): Promise<void> {
+  localMutationGen++
   mutationQueue = mutationQueue
     .catch(() => {
       // A próxima gravação da fila não deve ficar presa por falha anterior.
@@ -2111,19 +2118,21 @@ function bindBaixarAprovados() {
       const a = document.createElement('a')
       a.href = url
       a.download = `aprovados ${sheetDate}.zip`
+      document.body.appendChild(a)
       a.click()
-      URL.revokeObjectURL(url)
+      a.remove()
+      // Revogar logo após o click cancela o download de zips grandes em alguns navegadores.
+      window.setTimeout(() => URL.revokeObjectURL(url), 120_000)
 
       if (marcarStatus && currentWorkbookId) {
         const ids = idsAprovadosDaData(sheetDate)
         if (ids.length > 0) {
           setStatusText(`Marcando ${ids.length} pedido(s) como ${marcarStatus}…`)
           await withPollingPaused(async () => {
-            const result = await patchOrdersStatus(
+            await patchOrdersStatus(
               currentWorkbookId!,
               ids.map((id) => ({ id, status: marcarStatus })),
             )
-            serverUpdatedAt = Math.max(serverUpdatedAt, result.updatedAt)
             await refreshFromServer({ force: true })
           })
           setStatusText(
