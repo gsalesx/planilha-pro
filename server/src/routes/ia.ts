@@ -20,7 +20,7 @@ import { MERCADOLIVRE_WORKBOOK_ID, SHOPEE_WORKBOOK_ID, TIKTOK_WORKBOOK_ID } from
 import { listPieces } from '../pieces.js'
 import { paginaRelatorio, resumoRelatorio } from '../relatorio-ajustes.js'
 import { carregarModelo, salvarModelo, type PacoteModelo } from '../enquadramento-modelo.js'
-import { conversaDoPedido, execucoesMontagem, miniaturaDoChat, montagensDoDia, montarComEscolha, pendentesDoDia, rascunhosParaRever, reenquadrarPedido, type EscolhaPedido } from '../montagem-ia.js'
+import { ajustarPedido, conversaDoPedido, execucoesMontagem, miniaturaDoChat, montagensDoDia, montarComEscolha, pendentesDoDia, rascunhosParaRever, reenquadrarPedido, type AjustePedido, type EscolhaPedido } from '../montagem-ia.js'
 
 const router = Router()
 
@@ -195,6 +195,16 @@ router.get('/ia/imagem', requireAuth, async (req, res) => {
 router.post('/ia/montar/:orderKey', requireAuth, async (req, res) => {
   try {
     res.json(await montarComEscolha(req.params.orderKey, req.body as EscolhaPedido))
+  } catch (e) {
+    res.status(400).json({ error: (e as Error).message })
+  }
+})
+
+/** POST /ia/ajustar/:orderKey — o cliente pediu troca depois da prévia: aplica nas peças
+ *  (emoji, cor, foto, formato) e marca "Editar". Só antes da produção. */
+router.post('/ia/ajustar/:orderKey', requireAuth, async (req, res) => {
+  try {
+    res.json(await ajustarPedido(req.params.orderKey, req.body as AjustePedido))
   } catch (e) {
     res.status(400).json({ error: (e as Error).message })
   }

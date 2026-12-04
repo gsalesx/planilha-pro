@@ -14,10 +14,8 @@ import multer from 'multer'
 
 import { recordAudit } from '../audit.js'
 import { requestSessionRole, requireAuth } from '../auth.js'
-import { db } from '../db.js'
 import { env } from '../env.js'
-import { MP_COL_INTERNAL_STATUS } from '../marketplace-columns.js'
-import { SHOPEE_WORKBOOK_ID } from '../marketplace.js'
+import { mudarStatusDoAtendimento } from '../status-atendimento.js'
 import {
   pinConversation,
   readConversation,
@@ -606,81 +604,19 @@ router.post('/atendimento/conversas/:id/resolver', requireAuth, (req, res) => {
 })
 
 /**
- * Status que o atendimento muda sozinho, e de onde pode vir (regra do dono, 03/12/2026):
- * - "Pré-aprovado": o cliente aprovou a prévia no chat; o operador confere e passa para Aprovado.
- * - "Editar": o cliente pediu uma troca que a loja aceitou antes da produção.
- * Qualquer outro caminho (produção, pronto, cancelado...) fica com a equipe.
- */
-const STATUS_DO_ATENDIMENTO: Record<string, ReadonlySet<string>> = {
-  'Pré-aprovado': new Set(['Prévia']),
-  Editar: new Set(['Prévia', 'Aprovado', 'Pré-aprovado']),
-}
-
-/**
  * POST /api/atendimento/pedidos/:orderKey/status { status, motivo } — usado pela rotina do
- * atendimento (login `ia`). Só os caminhos de STATUS_DO_ATENDIMENTO; muda todas as linhas
- * do pedido, como o PATCH da planilha, e grava no audit_log quem pediu e por quê.
+ * atendimento (login `ia`). Só os caminhos de STATUS_DO_ATENDIMENTO (status-atendimento.ts);
+ * muda todas as linhas do pedido e grava no audit_log quem pediu e por quê.
  */
 router.post('/atendimento/pedidos/:orderKey/status', requireAuth, (req, res) => {
-  const para = typeof req.body?.status === 'string' ? req.body.status.trim() : ''
-  const motivo = typeof req.body?.motivo === 'string' ? req.body.motivo.slice(0, 300) : ''
-  const origens = STATUS_DO_ATENDIMENTO[para]
-  if (!origens) {
-    res.status(400).json({ error: 'status deve ser "Pré-aprovado" ou "Editar"' })
+  const para = typeof req.body?.status === 'string' ? req.body.status : ''
+  const motivo = typeof req.body?.motivo === 'string' ? req.body.motivo : ''
+  const r = mudarStatusDoAtendimento(req.params.orderKey, para, motivo, requestSessionRole(req) ?? 'api')
+  if (!r.ok) {
+    res.status(r.http).json(r.de !== undefined ? { error: r.error, de: r.de } : { error: r.error })
     return
   }
-  const pedido = db
-    .prepare('SELECT id, row_json FROM orders WHERE workbook_id = ? AND order_key = ?')
-    .get(SHOPEE_WORKBOOK_ID, req.params.orderKey) as { id: string; row_json: string } | undefined
-  if (!pedido) {
-    res.status(404).json({ error: 'Pedido não encontrado' })
-    return
-  }
-  const statusDe = (linha: string) => {
-    try {
-      return String((JSON.parse(linha) as unknown[])[MP_COL_INTERNAL_STATUS] ?? '').trim()
-    } catch {
-      return ''
-    }
-  }
-  const de = statusDe(pedido.row_json)
-  if (de === para) {
-    res.json({ ok: true, de, para, mudou: false })
-    return
-  }
-  if (!origens.has(de)) {
-    res.status(409).json({ error: `O pedido está como "${de || 'vazio'}"; daí só a equipe muda.`, de })
-    return
-  }
-  const linhas = pedido.id
-    ? (db.prepare('SELECT order_key, row_json FROM orders WHERE workbook_id = ? AND id = ?').all(SHOPEE_WORKBOOK_ID, pedido.id) as Array<{ order_key: string; row_json: string }>)
-    : [{ order_key: req.params.orderKey, row_json: pedido.row_json }]
-  const agora = Date.now()
-  const quem = requestSessionRole(req) ?? 'api'
-  db.transaction(() => {
-    for (const l of linhas) {
-      if (statusDe(l.row_json) !== de) continue
-      const row = JSON.parse(l.row_json) as unknown[]
-      while (row.length <= MP_COL_INTERNAL_STATUS) row.push(null)
-      row[MP_COL_INTERNAL_STATUS] = para
-      db.prepare('UPDATE orders SET row_json = ?, updated_at = ? WHERE workbook_id = ? AND order_key = ?').run(
-        JSON.stringify(row),
-        agora,
-        SHOPEE_WORKBOOK_ID,
-        l.order_key,
-      )
-      recordAudit({
-        source: 'api',
-        event: 'status.alterado',
-        workbookId: SHOPEE_WORKBOOK_ID,
-        orderKey: l.order_key,
-        orderSn: pedido.id,
-        detail: { de, para, motivo, quem, origem: 'atendimento' },
-      })
-    }
-    db.prepare('UPDATE workbooks SET updated_at = ? WHERE id = ?').run(agora, SHOPEE_WORKBOOK_ID)
-  })()
-  res.json({ ok: true, de, para, mudou: true })
+  res.json(r)
 })
 
 /* ===========================================================

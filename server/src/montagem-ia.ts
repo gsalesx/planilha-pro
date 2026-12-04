@@ -41,6 +41,7 @@ import { caminhoNovo, comporFoto, foto, type FonteRecorte, type Modo } from './r
 import { fetchShopeeCdn } from './routes/pieces.js'
 import { fetchAllChatMessages, type ParsedChatMessage } from './shopee-api.js'
 import { getBuyerChatByUsername } from './shopee-link-conversations.js'
+import { mudarStatusDoAtendimento } from './status-atendimento.js'
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS ia_montagens (
@@ -1154,4 +1155,153 @@ export async function reenquadrarPedido(orderKey: string): Promise<Record<string
   // Registro novo: marca que a última mexida também foi da IA.
   registrar(l, data?.sheet_date ?? '', 'montado', 'reenquadrado', { autor: 'modelo-enquadramento', fotos: feitas })
   return { ok: true, fotos: feitas }
+}
+
+/* ===========================================================
+   Ajuste depois da prévia (regra do dono, 04/12/2026): o cliente pediu para trocar
+   emoji, cor, foto ou formato antes da produção. A rotina já deixa a montagem trocada
+   e marca "Editar"; o operador só confere e gera a prévia nova.
+   =========================================================== */
+
+/** Status de onde o ajuste pode partir: antes da produção. */
+const STATUS_AJUSTAVEIS = new Set(['Prévia', 'Pré-aprovado', 'Aprovado', 'Editar'])
+
+export interface AjustePedido {
+  /** O que o cliente pediu, curto (vai no motivo do status e no registro). */
+  motivo: string
+  autor?: string
+  /** Só as peças que mudam. `n` é 1-based, na ordem de /ia/conversa. */
+  pecas: Array<{
+    n: number
+    /** Nomes exatos do catálogo (ou o emoji em si); `[]` = sem emoji. */
+    emojis?: string[]
+    cor?: string
+    /** `url` = foto nova do chat; sem `url` = mesma foto do slot com outro formato;
+     *  `remover: true` = tira a foto do slot. */
+    fotos?: Array<{ slot: 1 | 2; url?: string; formato?: Formato; remover?: boolean }>
+  }>
+}
+
+export async function ajustarPedido(orderKeyPedido: string, ajuste: AjustePedido): Promise<Record<string, unknown>> {
+  const wb = SHOPEE_WORKBOOK_ID
+  const motivo = String(ajuste?.motivo ?? '').trim()
+  if (!motivo) throw new Error('motivo obrigatório (o que o cliente pediu)')
+  if (!Array.isArray(ajuste?.pecas) || ajuste.pecas.length === 0) throw new Error('ajuste sem peças')
+
+  // Aceita chave de filha: resolve o pedido (linha-pai).
+  const pai = db.prepare('SELECT parent_key FROM orders WHERE workbook_id = ? AND order_key = ?').get(wb, orderKeyPedido) as
+    | { parent_key: string | null }
+    | undefined
+  if (!pai) throw new Error('pedido não encontrado')
+  const orderKey = pai.parent_key || orderKeyPedido
+  const l = linhaDoPedido(orderKey, wb)
+  if (!l) throw new Error('pedido não encontrado')
+  const cells = JSON.parse(l.row_json) as string[]
+  const status = (cells[MP_COL_INTERNAL_STATUS] ?? '').trim()
+  const canal = (cells[MP_COL_MARKETPLACE_STATUS] ?? '').trim()
+  if (!STATUS_AJUSTAVEIS.has(status)) throw new Error(`pedido está como "${status || 'vazio'}": ajuste só antes da produção (Prévia, Pré-aprovado, Aprovado ou Editar)`)
+  if (CANAL_CANCELADO.has(canal)) throw new Error(`pedido ${canal} na Shopee — não mexo`)
+
+  const pecas: PieceWithPhotos[] = []
+  for (const chave of chavesDoPedido(orderKey, wb)) pecas.push(...ensurePieces(wb, chave).pieces)
+  const formatos = new Set(['coracao', 'recorte', 'rosto'])
+
+  // 1) Valida tudo antes de mexer em qualquer coisa.
+  const catalogo = listCatalog()
+  const nomes = new Set(catalogo.map((x) => x.name))
+  function emojiDoCatalogo(n: string): string {
+    const t = String(n ?? '').trim()
+    if (nomes.has(t)) return t
+    const porAlias = resolveByAlias(t)
+    if (porAlias) return porAlias.name
+    throw new Error(`emoji "${t}" não existe no catálogo — não ajusto (deixe para a equipe)`)
+  }
+  type Plano = { peca: PieceWithPhotos; n: number; emojis?: string[]; cor?: string; fotos: Array<{ slot: 1 | 2; img?: Imagem; formato?: Formato; remover?: boolean }> }
+  const planos: Plano[] = []
+  const vistas = new Set<number>()
+  for (const p of ajuste.pecas) {
+    const n = Number(p?.n)
+    if (!Number.isInteger(n) || n < 1 || n > pecas.length) throw new Error(`peça ${p?.n} não existe (o pedido tem ${pecas.length})`)
+    if (vistas.has(n)) throw new Error(`peça ${n} repetida no ajuste`)
+    vistas.add(n)
+    const plano: Plano = { peca: pecas[n - 1], n, fotos: [] }
+    if (Array.isArray(p.emojis)) plano.emojis = p.emojis.slice(0, 2).map(emojiDoCatalogo)
+    if (p.cor !== undefined) {
+      if (!/^#[0-9a-fA-F]{6}$/.test(String(p.cor))) throw new Error(`peça ${n}: cor "${p.cor}" inválida (use #RRGGBB)`)
+      plano.cor = String(p.cor).toLowerCase()
+    }
+    for (const f of p.fotos ?? []) {
+      if (f?.slot !== 1 && f?.slot !== 2) throw new Error(`peça ${n}: slot deve ser 1 ou 2`)
+      if (f.remover) {
+        plano.fotos.push({ slot: f.slot, remover: true })
+        continue
+      }
+      if (!f.formato || !formatos.has(f.formato)) throw new Error(`peça ${n} foto ${f.slot}: formato deve ser coracao, recorte ou rosto`)
+      let bytes: Buffer
+      let url = ''
+      if (f.url) {
+        url = f.url.includes('@') ? f.url.slice(0, f.url.indexOf('@')) : f.url
+        const resp = await fetchShopeeCdn(url)
+        bytes = Buffer.from(await resp.arrayBuffer())
+      } else {
+        const atual = foto(plano.peca.id, f.slot)
+        if (!atual?.storage_path || !existsSync(atual.storage_path)) throw new Error(`peça ${n} não tem foto ${f.slot} para trocar só o formato`)
+        bytes = readFileSync(atual.storage_path)
+        url = (db.prepare('SELECT origem_url FROM piece_images WHERE piece_id = ? AND slot = ?').get(plano.peca.id, f.slot) as { origem_url: string | null } | undefined)?.origem_url ?? ''
+      }
+      const a = await analisarFoto(bytes, ['scrfd'])
+      const det = (a.deteccao as { scrfd?: { giro: number; rostos: Rosto[] } }).scrfd
+      const img: Imagem = {
+        n: 0,
+        url,
+        bytes,
+        largura: Number(a.medidas.largura) || 0,
+        altura: Number(a.medidas.altura) || 0,
+        giro: det?.giro ?? 0,
+        rostos: det?.rostos ?? [],
+        hash: String(a.medidas.hash ?? ''),
+      }
+      plano.fotos.push({ slot: f.slot, img, formato: f.formato })
+    }
+    if (plano.emojis === undefined && plano.cor === undefined && plano.fotos.length === 0) throw new Error(`peça ${n}: nada para ajustar`)
+    planos.push(plano)
+  }
+
+  // 2) Aplica.
+  const alvos = alvosDoRelatorio()
+  const feitas: unknown[] = []
+  for (const plano of planos) {
+    const pieceId = plano.peca.id
+    for (const f of plano.fotos) {
+      if (f.remover) {
+        const rows = db.prepare('SELECT storage_path, sem_fundo_path, composta_path FROM piece_images WHERE piece_id = ? AND slot = ?').all(pieceId, f.slot) as Array<Record<string, string>>
+        for (const r of rows) for (const k of ['storage_path', 'sem_fundo_path', 'composta_path']) if (r[k]) try { unlinkSync(r[k]) } catch { /* já sumiu */ }
+        db.prepare('DELETE FROM piece_images WHERE piece_id = ? AND slot = ?').run(pieceId, f.slot)
+        db.prepare('DELETE FROM piece_pending_photos WHERE piece_id = ? AND slot = ?').run(pieceId, f.slot)
+        feitas.push({ peca: plano.n, slot: f.slot, removida: true })
+        continue
+      }
+      const anterior = db.prepare('SELECT storage_path, sem_fundo_path, composta_path FROM piece_images WHERE piece_id = ? AND slot = ?').get(pieceId, f.slot) as Record<string, string> | undefined
+      db.prepare('DELETE FROM piece_pending_photos WHERE piece_id = ? AND slot = ?').run(pieceId, f.slot)
+      const r = await gravarFoto(pieceId, f.slot, f.img!, f.formato!, alvos)
+      if (anterior) for (const k of ['storage_path', 'sem_fundo_path', 'composta_path']) if (anterior[k]) try { unlinkSync(anterior[k]) } catch { /* já sumiu */ }
+      feitas.push({ peca: plano.n, ...r })
+    }
+    const patch: { emoji1?: string; emoji2?: string; cor?: string } = {}
+    if (plano.emojis) {
+      patch.emoji1 = plano.emojis[0] ?? ''
+      patch.emoji2 = plano.emojis[1] ?? plano.emojis[0] ?? ''
+    }
+    if (plano.cor) patch.cor = plano.cor
+    if (Object.keys(patch).length) {
+      updatePiece(pieceId, patch)
+      feitas.push({ peca: plano.n, ...patch })
+    }
+  }
+
+  // 3) Status: Editar (se ainda não está), para o operador conferir e mandar a prévia nova.
+  const st = mudarStatusDoAtendimento(orderKey, 'Editar', motivo, ajuste.autor ?? 'ia')
+  const data = db.prepare('SELECT sheet_date FROM orders WHERE workbook_id = ? AND order_key = ?').get(wb, orderKey) as { sheet_date: string } | undefined
+  registrar(l, data?.sheet_date ?? '', 'ajustado', motivo, { autor: ajuste.autor ?? 'claude', ajuste, feitas }, wb)
+  return { ok: true, orderKey, ajustes: feitas, status: st.ok ? { de: st.de, para: st.para, mudou: st.mudou } : { erro: st.error } }
 }

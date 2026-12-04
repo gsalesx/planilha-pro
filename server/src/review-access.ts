@@ -108,6 +108,8 @@ export function iaAccessBlock(method: string, path: string, role: SessionRole | 
   if (path === '/logout' || path === '/login' || path === '/me') return null
   // Única escrita do login da IA: montar o rascunho de um pedido sem arte (não gera prévia nem muda status).
   if (method === 'POST' && /^\/ia\/montar\/[^/]+$/.test(path)) return null
+  // Ajuste pedido pelo cliente depois da prévia (troca emoji/cor/foto/formato e marca Editar).
+  if (method === 'POST' && /^\/ia\/ajustar\/[^/]+$/.test(path)) return null
   if (method === 'POST' && path === '/ia/modelo-enquadramento') return null
   if (method === 'POST' && /^\/ia\/reenquadrar\/[^/]+$/.test(path)) return null
   if (IA_ATENDIMENTO.some(([m, re]) => m === method && re.test(path))) return null
