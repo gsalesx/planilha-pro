@@ -13,7 +13,7 @@
  * `gerarArteDaPecaCache`/`limparArtesExpiradas`).
  */
 import crypto from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { Router } from 'express'
@@ -22,6 +22,7 @@ import multer from 'multer'
 
 import { requireAuth } from '../auth.js'
 import { db, nowMs } from '../db.js'
+import { recordAudit } from '../audit.js'
 import { env } from '../env.js'
 import { resolverArquivoEmojiPorNome } from '../emoji-catalog.js'
 import { recortarRosto, removerFundo } from '../picwish.js'
@@ -1013,6 +1014,97 @@ function nomeZipSemColisao(zip: JSZip, nome: string, usados?: Set<string>): stri
  * O status NÃO é alterado — marcar "Em produção" é passo separado e explícito
  * (assim baixar só pra conferir não muda nada).
  */
+/* ===========================================================
+   Relatório de cada "Baixar aprovados": quais pedidos/artes entraram no zip e o que
+   falhou. Fica em <dataDir>/relatorios-zip (um .txt por zip gerado), vai dentro do
+   zip como _RELATORIO.txt e o resumo vai pro audit_log (evento zip.aprovados).
+   O zip em si não fica guardado; o relatório fica.
+   =========================================================== */
+
+interface LinhaRelatorioZip {
+  pedido: string
+  cliente: string
+  sheetDate: string
+  pecas: number
+  arquivos: string[]
+  erros: string[]
+}
+
+const relatoriosZipDir = path.join(env.dataDir, 'relatorios-zip')
+
+function guardarRelatorioZip(input: {
+  workbookId: string
+  sheetDate: string | null
+  relatorio: LinhaRelatorioZip[]
+  geradas: number
+  falhas: string[]
+}): string {
+  const agora = new Date()
+  const brt = new Date(agora.getTime() - 3 * 3600e3).toISOString().replace('T', ' ').slice(0, 19)
+  const comErro = input.relatorio.filter((l) => l.erros.length > 0)
+  const totalPecas = input.relatorio.reduce((n, l) => n + l.pecas, 0)
+  const linhas = [
+    `Baixar aprovados — gerado em ${brt} (Brasília)`,
+    `Data da planilha: ${input.sheetDate ?? 'todas'}`,
+    `Pedidos: ${input.relatorio.length} · peças: ${totalPecas} · artes no zip: ${input.geradas} · pedidos com erro: ${comErro.length}`,
+    '',
+    ...(comErro.length
+      ? ['=== COM ERRO (conferir) ===', ...comErro.map((l) => `${l.pedido}  ${l.cliente}  ${l.arquivos.length}/${l.pecas} arte(s)  — ${l.erros.join(' | ')}`), '']
+      : []),
+    '=== PEDIDOS NO ZIP ===',
+    ...input.relatorio.map((l) => `${l.pedido}  ${l.cliente}  ${l.arquivos.length}/${l.pecas} arte(s)  ${l.arquivos.join(', ')}`),
+    '',
+  ]
+  const texto = linhas.join('\n')
+  let arquivo = ''
+  try {
+    mkdirSync(relatoriosZipDir, { recursive: true })
+    const carimbo = brt.replace(/[: ]/g, '-')
+    arquivo = `${carimbo} aprovados ${input.sheetDate ?? 'todas'}.txt`
+    writeFileSync(path.join(relatoriosZipDir, arquivo), texto)
+  } catch (e) {
+    console.warn('[relatorio-zip] falha ao gravar', (e as Error).message)
+  }
+  recordAudit({
+    source: 'manual',
+    event: 'zip.aprovados',
+    level: comErro.length ? 'warn' : 'info',
+    workbookId: input.workbookId,
+    detail: {
+      sheetDate: input.sheetDate,
+      arquivo,
+      pedidos: input.relatorio.length,
+      pecas: totalPecas,
+      artes: input.geradas,
+      falhas: input.falhas.slice(0, 30),
+      pedidosNoZip: input.relatorio.map((l) => `${l.pedido}:${l.arquivos.length}/${l.pecas}`),
+    },
+  })
+  return texto
+}
+
+/** GET /api/picker/relatorios-zip — lista os relatórios guardados (mais novo primeiro). */
+router.get('/picker/relatorios-zip', requireAuth, (_req, res) => {
+  let nomes: string[] = []
+  try {
+    nomes = readdirSync(relatoriosZipDir).filter((n) => n.endsWith('.txt')).sort().reverse()
+  } catch {
+    // pasta ainda não existe: nenhum zip gerado depois desta versão
+  }
+  res.json({ ok: true, relatorios: nomes })
+})
+
+/** GET /api/picker/relatorios-zip/:arquivo — o relatório em texto. */
+router.get('/picker/relatorios-zip/:arquivo', requireAuth, (req, res) => {
+  const nome = path.basename(req.params.arquivo)
+  const caminho = path.join(relatoriosZipDir, nome)
+  if (!nome.endsWith('.txt') || !existsSync(caminho)) {
+    res.status(404).json({ error: 'Relatório não encontrado' })
+    return
+  }
+  res.type('text/plain; charset=utf-8').send(readFileSync(caminho, 'utf8'))
+})
+
 router.get('/picker/artes-aprovadas.zip', requireAuth, async (req, res) => {
   const workbookId = typeof req.query.workbookId === 'string' ? req.query.workbookId : SHOPEE_WORKBOOK_ID
   const sheetDate = typeof req.query.sheetDate === 'string' ? req.query.sheetDate : null
@@ -1051,7 +1143,8 @@ router.get('/picker/artes-aprovadas.zip', requireAuth, async (req, res) => {
   // cada linha aprovada) como unidade de dedup — se pai e alguma filha aparecerem
   // separadamente no resultado do filtro, processa o pedido inteiro uma única vez.
   const pedidosProcessados = new Set<string>()
-  const jobs: Array<{ pecaId: number; cliente: string }> = []
+  const jobs: Array<{ pecaId: number; cliente: string; pedido: string }> = []
+  const relatorio: LinhaRelatorioZip[] = []
   for (const pedido of pedidos) {
     const chavePai = pedido.parent_key ?? pedido.order_key
     if (pedidosProcessados.has(chavePai)) continue
@@ -1068,19 +1161,28 @@ router.get('/picker/artes-aprovadas.zip', requireAuth, async (req, res) => {
     const pecas = chaves.flatMap(
       (k) => db.prepare('SELECT id FROM order_pieces WHERE workbook_id = ? AND order_key = ? ORDER BY seq').all(workbookId, k) as Array<{ id: number }>,
     )
-    for (const peca of pecas) jobs.push({ pecaId: peca.id, cliente })
+    const linha: LinhaRelatorioZip = { pedido: chavePai, cliente, sheetDate: pedido.sheet_date, pecas: pecas.length, arquivos: [], erros: [] }
+    relatorio.push(linha)
+    if (pecas.length === 0) linha.erros.push('nenhuma peça montada: pedido fora do zip')
+    for (const peca of pecas) jobs.push({ pecaId: peca.id, cliente, pedido: chavePai })
   }
+  const linhaDoPedido = new Map(relatorio.map((l) => [l.pedido, l]))
 
   const nomesUsados = new Set<string>()
   await mapLimite(jobs, ARTE_PARALELO, async (job) => {
     try {
       const { nome, jpg } = await gerarArteDaPecaCache(job.pecaId, workbookId)
-      zip.file(nomeZipSemColisao(zip, nome, nomesUsados), jpg)
+      const final = nomeZipSemColisao(zip, nome, nomesUsados)
+      zip.file(final, jpg)
+      linhaDoPedido.get(job.pedido)?.arquivos.push(final)
       geradas++
     } catch (e) {
       falhas.push(`${job.cliente}/peça ${job.pecaId}: ${(e as Error).message}`)
+      linhaDoPedido.get(job.pedido)?.erros.push(`peça ${job.pecaId}: ${(e as Error).message}`)
     }
   })
+
+  const textoRelatorio = guardarRelatorioZip({ workbookId, sheetDate, relatorio, geradas, falhas })
 
   if (geradas === 0) {
     res.status(422).json({
@@ -1092,6 +1194,7 @@ router.get('/picker/artes-aprovadas.zip', requireAuth, async (req, res) => {
     return
   }
   if (falhas.length) zip.file('_FALHAS.txt', falhas.join('\n'))
+  zip.file('_RELATORIO.txt', textoRelatorio)
 
   const buf = await zip.generateAsync({ type: 'nodebuffer', compression: 'STORE' })
   const rotulo = sheetDate ? `aprovados ${sheetDate}` : 'aprovados (todas as datas)'
