@@ -4,6 +4,7 @@ import { Router } from 'express'
 
 import { requireAuth } from '../auth.js'
 import { db, nowMs } from '../db.js'
+import { ARTES_WORKBOOK_ID } from '../fotos-limite.js'
 import { addManualPiece, listPieces } from '../pieces.js'
 
 const router = Router()
@@ -11,8 +12,9 @@ const router = Router()
 /** Sentinel usado como `order_pieces.workbook_id` pras peças criadas em artes.html —
  *  não existe um workbook de verdade com esse id (order_pieces não tem FK pra
  *  workbooks/orders, ver comentário em db.ts). Só serve pra namespacear essas peças
- *  longe de qualquer workbook real. */
-export const ARTES_WORKBOOK_ID = 'artes-avulsas'
+ *  longe de qualquer workbook real. Mora em fotos-limite.ts (as peças daqui aceitam
+ *  até 8 fotos) e é reexportado aqui pra quem já importava deste arquivo. */
+export { ARTES_WORKBOOK_ID }
 
 interface ArtProjectRow {
   id: string

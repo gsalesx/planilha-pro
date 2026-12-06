@@ -2283,11 +2283,15 @@ body.shopee-chat-open {
 
 .shopee-chat-piece-photos {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
+/* 2 por linha: com 2 fotos fica igual a antes; nos pedidos manuais (até 8 fotos)
+   as demais quebram pra linha de baixo em vez de espremer. */
 .shopee-chat-piece-slot {
-  flex: 1;
+  flex: 0 1 calc(50% - 5px);
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;

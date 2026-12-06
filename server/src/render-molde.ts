@@ -25,6 +25,39 @@ export const EMOJI_DY = 276
 export const STAGGER = -740
 export const PASSO_FOTO = ROSTO + GAP // 1101
 export const PASSO_EMOJI = EMOJI + GAP // 551
+/** Uma foto + o emoji dela: o passo do padrão na linha. */
+export const PASSO_PAR = PASSO_FOTO + PASSO_EMOJI // 1652
+
+/**
+ * Giro das fotos por linha, para 3+ fotos (pedidos manuais, até 8).
+ *
+ * Com 1 ou 2 fotos não gira nada: a arte da Shopee sai igual sempre saiu.
+ * Com mais fotos, a unidade (n × 1652 px) fica maior que a linha visível e o
+ * deslocamento "tijolo" (STAGGER, ~0,45 foto) sozinho deixava a linha de baixo
+ * repetindo quase as mesmas fotos — as últimas mal apareciam. Aqui cada linha
+ * começa algumas fotos adiante: [passo indo para a linha deslocada, passo
+ * voltando para a não deslocada]. Os valores foram escolhidos por busca
+ * (2026-11-27) para deixar a mesma foto o mais longe possível dela mesma:
+ * sem giro ela voltava a ~1.200 px (vizinha na diagonal); com estes, a
+ * 1.900 px (3 fotos) até ~3.000 px (8 fotos), sem vizinha repetida.
+ */
+const GIRO_POR_LINHA: Record<number, [number, number]> = {
+  3: [1, 2],
+  4: [1, 2],
+  5: [1, 2],
+  6: [2, 2],
+  7: [2, 3],
+  8: [3, 3],
+}
+
+/** Quantas fotos a linha `linha` (0 = linha não deslocada de referência; pode ser negativa) começa adiante. */
+export function giroDaLinha(linha: number, nFotos: number): number {
+  const passos = GIRO_POR_LINHA[nFotos]
+  if (!passos) return 0
+  const [a, b] = passos
+  const par = Math.floor(linha / 2)
+  return par * (a + b) + (linha - par * 2 === 1 ? a : 0)
+}
 
 /** Faixa garantidamente só com a cor de fundo: entre o fim da Foto 1 e o
  *  início da Foto 2, acima do emoji. É onde vai o texto. */
@@ -267,7 +300,7 @@ export function layoutLinha(nFotos: number): { itens: Item[]; unitW: number } {
     itens.push({ tipo: 'emoji', indice: i, dx })
     dx += PASSO_EMOJI
   }
-  return { itens, unitW: dx } // unitW = nFotos * 1652
+  return { itens, unitW: dx } // unitW = nFotos * PASSO_PAR
 }
 
 /** Quantas repetições do padrão o print 4×4 mostra (base do enquadramento, antes do
@@ -367,8 +400,10 @@ async function normalizarSlots(
   )
   // Lista vazia = pedido SEM EMOJI de propósito (emojiPara nunca "acerta"
   // nesse caso — ver o `if (!buf) continue` em quem consome).
+  // Mais fotos que emojis (3+ fotos, só 2 emojis na peça): os emojis se revezam
+  // (foto 3 leva o emoji 1, foto 4 o emoji 2…). Com 1–2 fotos dá o mesmo de antes.
   const emojiPara = (i: number): Buffer | null =>
-    emojisNorm.length === 0 ? null : emojisNorm[i] ?? emojisNorm[0]
+    emojisNorm.length === 0 ? null : emojisNorm[i % emojisNorm.length]
   return { fotosNorm, emojiPara }
 }
 
@@ -401,13 +436,15 @@ function tileFotos(opts: {
   emojiPara: (i: number) => Buffer | null
 }): void {
   const { camadas, offsetX, offsetY, w, h, x0, y0, itens, unitW, fotosNorm, emojiPara } = opts
+  const nFotos = fotosNorm.length
   // Varre da 1ª linha "par" (y0) pra cima e pra baixo, cobrindo toda a altura
   // do painel — y0 pode ser >0 (ver painéis Manga/Frente medidos no PSD).
   const yInicio = y0 - Math.ceil((y0 + ROW_PITCH) / ROW_PITCH) * ROW_PITCH
   for (let y = yInicio; y < h; y += ROW_PITCH) {
     const linha = Math.round((y - y0) / ROW_PITCH)
     const deslocada = Math.abs(linha % 2) === 1
-    const xInicioLinha = x0 + (deslocada ? STAGGER : 0)
+    // Giro (3+ fotos): começar k fotos adiante = puxar a linha k pares pra esquerda.
+    const xInicioLinha = x0 + (deslocada ? STAGGER : 0) - giroDaLinha(linha, nFotos) * PASSO_PAR
     const xInicio = xInicioLinha - Math.ceil((xInicioLinha + unitW) / unitW) * unitW
     for (let x = xInicio; x < w; x += unitW) {
       for (const item of itens) {

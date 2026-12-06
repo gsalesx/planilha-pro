@@ -675,6 +675,19 @@ export type PecaTamanho = 'P' | 'M' | 'G' | 'GG' | PecaTamanhoInfantil
 /** 'rosto' = recorte/cápsula, 'coracao', 'face' = face cutout, 'sem' = foto inteira, sem enquadramento. */
 export type PhotoCrop = 'rosto' | 'coracao' | 'face' | 'sem'
 
+/** Número da foto na peça: 1 e 2 nos marketplaces, até 8 nos pedidos manuais. */
+export type PhotoSlot = number
+
+/** Fotos a mostrar no cartão da peça: sempre 1 e 2; nos pedidos manuais, também as que
+ *  já têm foto e UM espaço vazio a mais (até o limite da peça), pra não abrir 8 caixas
+ *  vazias de uma vez. */
+export function slotsVisiveis(piece: OrderPiece): PhotoSlot[] {
+  const max = piece.maxFotos ?? 2
+  const comFoto = Object.keys(piece.photos).map(Number).filter((s) => piece.photos[s])
+  const n = Math.min(max, Math.max(2, Math.max(0, ...comFoto) + 1))
+  return Array.from({ length: n }, (_, i) => i + 1)
+}
+
 export interface OrderPiece {
   id: number
   seq: number
@@ -692,18 +705,22 @@ export interface OrderPiece {
   cor: string
   nota: string
   source: 'auto' | 'manual'
-  photos: { 1: boolean; 2: boolean }
+  /** Quantas fotos a peça aceita: 2 nos marketplaces, 8 nos pedidos manuais
+   *  (aba WhatsApp e Criador de artes). Ausente = servidor antigo = 2. */
+  maxFotos?: number
+  /** Por número da foto (1, 2, …). Sempre traz 1 e 2; nos manuais também as 3+ que existirem. */
+  photos: Record<PhotoSlot, boolean>
   /** Tipo de composição por foto (recorte, coração, rosto ou sem ajuste) — null = sem foto. */
-  crops: { 1: PhotoCrop | null; 2: PhotoCrop | null }
+  crops: Record<PhotoSlot, PhotoCrop | null>
   /** URL do CDN Shopee pra foto escolhida mas ainda não confirmada/baixada (hotlink
    * direto pro preview) — null quando já foi confirmada ou quando não tem foto. */
-  pendingUrls: { 1: string | null; 2: string | null }
+  pendingUrls: Record<PhotoSlot, string | null>
   /** Slot já ajustado no picker web → timestamp da composta (cache-buster da
    *  miniatura, que passa a mostrar o resultado). null = ainda não ajustado. */
-  compostas?: { 1: number | null; 2: number | null }
+  compostas?: Record<PhotoSlot, number | null>
   /** updated_at da foto crua por slot — cache-buster de /photo/:slot (cacheada
    *  24h pelo navegador; sem isso, trocar a foto não atualiza a miniatura). */
-  fotosUpdatedAt?: { 1: number | null; 2: number | null }
+  fotosUpdatedAt?: Record<PhotoSlot, number | null>
   /** updated_at da PEÇA (order_pieces) — muda ao trocar emoji1/emoji2/cor/etc.
    *  Cache-buster de GET /pieces/:id/emoji/:slot (cacheada 1h pelo navegador,
    *  URL fixa por peça/slot — sem isso, trocar o emoji na peça continua
@@ -758,7 +775,7 @@ export async function deleteOrderPiece(pieceId: number): Promise<{ ok: boolean }
 
 export async function assignPiecePhoto(
   pieceId: number,
-  slot: 1 | 2,
+  slot: PhotoSlot,
   url: string,
 ): Promise<{ url: string; updatedAt: number }> {
   return request(`/pieces/${pieceId}/photo/${slot}`, {
@@ -771,7 +788,7 @@ export async function assignPiecePhoto(
 /** Sobe uma foto de arquivo local (ex.: cliente mandou link do Drive, operador baixou
  * na mão e sobe aqui) — diferente de assignPiecePhoto (URL do chat), grava direto,
  * sem passar pelo estado "pendente". */
-export async function uploadPiecePhoto(pieceId: number, slot: 1 | 2, file: File): Promise<{ ok: boolean }> {
+export async function uploadPiecePhoto(pieceId: number, slot: PhotoSlot, file: File): Promise<{ ok: boolean }> {
   const body = new FormData()
   body.append('image', file, file.name)
   const response = await fetch(`${API_BASE}/pieces/${pieceId}/photo/${slot}/upload`, {
@@ -787,14 +804,14 @@ export async function uploadPiecePhoto(pieceId: number, slot: 1 | 2, file: File)
   return (await response.json()) as { ok: boolean }
 }
 
-export async function removePiecePhoto(pieceId: number, slot: 1 | 2): Promise<{ ok: boolean }> {
+export async function removePiecePhoto(pieceId: number, slot: PhotoSlot): Promise<{ ok: boolean }> {
   return request(`/pieces/${pieceId}/photo/${slot}`, { method: 'DELETE' })
 }
 
 /** Troca só o tipo de composição (recorte/cápsula vs coração vs rosto) de uma foto já escolhida. */
 export async function setPiecePhotoCrop(
   pieceId: number,
-  slot: 1 | 2,
+  slot: PhotoSlot,
   crop: PhotoCrop,
 ): Promise<{ ok: boolean; crop: PhotoCrop }> {
   return request(`/pieces/${pieceId}/photo/${slot}`, {

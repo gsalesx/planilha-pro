@@ -8,6 +8,7 @@
  * espelha `render-foto.ts`: rotaciona → escala pra `width` → posiciona a
  * partir do centro com dx/dy.
  */
+import type { PhotoSlot } from './api'
 import { instalarGestos } from './gestos'
 
 const CANVAS = 900
@@ -49,7 +50,7 @@ interface EstadoServidor {
 
 export interface PickerEditorOpts {
   pieceId: number
-  slot: 1 | 2
+  slot: PhotoSlot
   /** Rótulo mostrado no topo (ex. "G MASCULINO — Foto 1"). */
   titulo?: string
   /** Posição na fila do "Ajustar todas" — só pra mostrar "3 de 8". */
@@ -61,7 +62,7 @@ export interface PickerEditorOpts {
 /** Item da fila do "Ajustar todas". */
 export interface ItemFila {
   pieceId: number
-  slot: 1 | 2
+  slot: PhotoSlot
   titulo: string
 }
 

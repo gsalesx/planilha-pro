@@ -26,6 +26,7 @@ import { analisarFoto } from './analise-foto.js'
 import { recordAudit } from './audit.js'
 import { db, nowMs } from './db.js'
 import { listCatalog, resolveByAlias, searchByName } from './emoji-catalog.js'
+import { claudeLigado, lerPedidoComClaude } from './leitor-claude.js'
 import { girarComExpand, grupoModelo, modeloAtivo, preverEnquadramento } from './enquadramento-modelo.js'
 import {
   MP_COL_INTERNAL_STATUS,
@@ -376,9 +377,9 @@ async function perguntarLfm(
     `que encaixa melhor. Nunca o contrário, salvo pedido do cliente.\n` +
     `EMOJIS: "❤️🔥" (coração e fogo lado a lado) são DOIS emojis, CORAÇÃO e FOGO; só é ` +
     `"CORAÇÃO ROSA COM FOGO" se o cliente pedir o coração pegando fogo.\n` +
-    `Emojis do catálogo (use exatamente estes nomes): ${nomesEmoji.join(', ')}.\n\n` +
     `RESPOSTA A UMA FOTO: "Cliente (respondendo à IMAGEM 2): só essa no coração" fala da IMAGEM 2, ` +
     `mesmo que outra foto tenha chegado depois.\n` +
+    `Emojis do catálogo (use exatamente estes nomes): ${nomesEmoji.join(', ')}.\n\n` +
     `Conversa (mais antiga primeiro):\n${conversa}\n\n` +
     `Responda SÓ com JSON neste formato:\n` +
     `{"pecas":[{"peca":1,"fotos":[{"imagem":1,"formato":"recorte"}]}],"emojis":["CORAÇÃO"],"cor":"#000000 ou null","observacao":"pedido especial do cliente, se houver"}`
@@ -609,22 +610,49 @@ async function montarPedido(
     return { montado: false, motivo: imagens.length ? 'nenhuma imagem do cliente tem rosto' : 'cliente ainda não mandou foto' }
   }
 
-  // LFM lê a conversa; se falhar, regra simples: fotos com rosto em ordem, recorte.
+  // Quem lê o pedido: o Claude (olha as fotos e a conversa) quando há chave da API; senão a
+  // Liquid. Se o leitor falhar, regra simples: fotos com rosto em ordem, recorte.
   let pedidoLfm: PedidoLfm | null = null
   let bruto = ''
-  try {
-    const r = await perguntarLfm(
-      cells[MP_COL_PRODUCT] ?? '',
-      cells[MP_COL_MODEL] ?? '',
-      pecas,
-      textoDaConversa(janela, numeroDaImagem, imagens),
-      imagens,
-      nomesEmoji,
-    )
-    pedidoLfm = r.pedido
+  const leitor = claudeLigado() ? 'claude' : 'liquid'
+  let uso: unknown = null
+  const conversa = textoDaConversa(janela, numeroDaImagem, imagens)
+  if (leitor === 'claude') {
+    let r: Awaited<ReturnType<typeof lerPedidoComClaude>>
+    try {
+      r = await lerPedidoComClaude({
+        produto: cells[MP_COL_PRODUCT] ?? '',
+        modelo: cells[MP_COL_MODEL] ?? '',
+        pecas,
+        conversa,
+        imagens: imagens.map((i) => ({ n: i.n, bytes: i.bytes, rostos: i.rostos.length })),
+        nomesEmoji,
+      })
+    } catch (e) {
+      // Sem a leitura do Claude não monta no chute: fica para a próxima noite ou para a equipe.
+      return { montado: false, motivo: `leitor Claude falhou: ${(e as Error).message.slice(0, 200)}` }
+    }
+    uso = r.uso
     bruto = r.bruto
-  } catch (e) {
-    bruto = `erro: ${(e as Error).message}`
+    if (!r.resposta) return { montado: false, motivo: 'leitor Claude sem resposta válida' }
+    if (r.resposta.aguardar) return { montado: false, motivo: `aguardando: ${r.resposta.motivo_aguardar.slice(0, 200)}` }
+    const nums = new Set(imagens.map((i) => i.n))
+    pedidoLfm = {
+      pecas: r.resposta.pecas
+        .map((x) => ({ peca: x.peca, fotos: x.fotos.filter((f) => nums.has(f.imagem)).slice(0, 2) }))
+        .filter((x) => x.peca >= 1 && x.peca <= pecas.length),
+      emojis: r.resposta.emojis.slice(0, 2),
+      cor: /^#[0-9a-fA-F]{6}$/.test(r.resposta.cor) ? r.resposta.cor.toLowerCase() : null,
+      observacao: r.resposta.observacao.slice(0, 300),
+    }
+  } else {
+    try {
+      const r = await perguntarLfm(cells[MP_COL_PRODUCT] ?? '', cells[MP_COL_MODEL] ?? '', pecas, conversa, imagens, nomesEmoji)
+      pedidoLfm = r.pedido
+      bruto = r.bruto
+    } catch (e) {
+      bruto = `erro: ${(e as Error).message}`
+    }
   }
 
   const plano: Array<Array<{ imagem: number; formato: Formato }>> = pecas.map((_, i) => {
@@ -673,8 +701,10 @@ async function montarPedido(
 
   registrar(l, data, 'montado', '', {
     imagens: imagens.map((i) => ({ n: i.n, rostos: i.rostos.length, giro: i.giro, largura: i.largura, altura: i.altura })),
+    autor: leitor,
     lfm: pedidoLfm,
     lfmBruto: bruto.slice(0, 2000),
+    uso,
     plano,
     fotos: feitas,
     emojis: patch,
@@ -693,7 +723,7 @@ export async function montarDia(data: string): Promise<ResultadoMontagem> {
   }
   rodando = true
   try {
-    if (!(await lfmPronto(40 * 60_000))) console.warn('[montagem-ia] LFM não respondeu — seguindo só com regras')
+    if (!claudeLigado() && !(await lfmPronto(40 * 60_000))) console.warn('[montagem-ia] LFM não respondeu — seguindo só com regras')
     const alvos = alvosDoRelatorio()
     console.log('[montagem-ia] alvos de enquadramento', JSON.stringify(alvos))
     const nomesEmoji = listCatalog().map((i) => i.name)
@@ -754,6 +784,46 @@ export async function montarDatasPendentes(): Promise<void> {
     db.prepare('INSERT INTO ia_montagens_execucoes (data, inicio) VALUES (?, ?)').run(data, nowMs())
     const r = await montarDia(data)
     db.prepare('UPDATE ia_montagens_execucoes SET fim = ?, resumo_json = ? WHERE data = ?').run(nowMs(), JSON.stringify(r), data)
+  }
+}
+
+/**
+ * Rodada da madrugada: com o leitor Claude ligado, uma vez por noite entre
+ * IA_MONTAGEM_HORA_INI e IA_MONTAGEM_HORA_FIM (horário de Brasília, padrão 1h–4h, antes da
+ * leitura do relatório das 4h), monta os pedidos sem arte das planilhas de hoje até
+ * IA_MONTAGEM_DIAS dias à frente (padrão 10). Pedido que alguém já começou fica de fora
+ * (mesmas travas da montagem). IA_MONTAGEM_NOTURNA=0 desliga.
+ */
+let noturnaRodando = false
+export async function montagemNoturna(): Promise<void> {
+  if (noturnaRodando || !claudeLigado() || process.env.IA_MONTAGEM_NOTURNA === '0') return
+  const agora = new Date()
+  const hora = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hourCycle: 'h23' }).format(agora))
+  const ini = Number(process.env.IA_MONTAGEM_HORA_INI ?? 1)
+  const fim = Number(process.env.IA_MONTAGEM_HORA_FIM ?? 4)
+  if (hora < ini || hora >= fim) return
+  const hoje = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(agora) // AAAA-MM-DD
+  db.exec(`CREATE TABLE IF NOT EXISTS ia_montagem_noites (noite TEXT PRIMARY KEY, inicio INTEGER NOT NULL, fim INTEGER, resumo_json TEXT NOT NULL DEFAULT '[]')`)
+  if (db.prepare('SELECT 1 FROM ia_montagem_noites WHERE noite = ?').get(hoje)) return
+  db.prepare('INSERT INTO ia_montagem_noites (noite, inicio) VALUES (?, ?)').run(hoje, nowMs())
+  noturnaRodando = true
+  const resumos: unknown[] = []
+  try {
+    const dias = Number(process.env.IA_MONTAGEM_DIAS ?? 10)
+    const ate = new Date(Date.parse(`${hoje}T12:00:00-03:00`) + dias * 86_400_000).toISOString().slice(0, 10)
+    const iso = (d: string) => d.replace(/^(\d{2})-(\d{2})-(\d{4})$/, '$3-$2-$1')
+    const datas = (db.prepare('SELECT DISTINCT sheet_date AS d FROM orders WHERE workbook_id = ?').all(SHOPEE_WORKBOOK_ID) as Array<{ d: string }>)
+      .map((r) => r.d)
+      .filter((d) => /^\d{2}-\d{2}-\d{4}$/.test(d) && iso(d) >= hoje && iso(d) <= ate)
+      .sort((a, b) => iso(a).localeCompare(iso(b)))
+    console.log('[montagem-ia] noite', hoje, 'datas', datas.join(', '))
+    for (const data of datas) {
+      const r = await montarDia(data)
+      resumos.push({ data, pedidos: r.pedidos, montados: r.montados, pulados: r.pulados.length, erros: r.erros.length, ms: r.duracaoMs })
+    }
+  } finally {
+    noturnaRodando = false
+    db.prepare('UPDATE ia_montagem_noites SET fim = ?, resumo_json = ? WHERE noite = ?').run(nowMs(), JSON.stringify(resumos), hoje)
   }
 }
 

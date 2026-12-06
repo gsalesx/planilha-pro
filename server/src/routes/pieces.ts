@@ -8,6 +8,7 @@ import multer from 'multer'
 import { requireAuth } from '../auth.js'
 import { db, nowMs } from '../db.js'
 import { env } from '../env.js'
+import { maxFotosDaPeca, slotValido } from '../fotos-limite.js'
 import {
   addManualPiece,
   deletePiece,
@@ -262,7 +263,7 @@ router.delete('/pieces/:id', requireAuth, (req, res) => {
 })
 
 /**
- * POST /api/pieces/:id/copy-from/:sourceId — copia fotos (slots 1/2) + emoji1/emoji2 + cor da
+ * POST /api/pieces/:id/copy-from/:sourceId — copia TODAS as fotos + emoji1/emoji2 + cor da
  * peça de origem pra peça de destino. Usado quando o pedido tem N peças (ex.: camisola +
  * short) com as MESMAS fotos/emojis — copiar da 1ª peça em vez de escolher tudo de novo.
  * Não mexe em tipo/gênero/tamanho (cada peça mantém o seu).
@@ -393,8 +394,8 @@ router.post('/pieces/:id/photo/:slot', requireAuth, (req, res) => {
   const pieceId = Number(req.params.id)
   const slot = Number(req.params.slot)
   const url = typeof req.body?.url === 'string' ? req.body.url.trim() : ''
-  if (!Number.isFinite(pieceId) || pieceId <= 0 || (slot !== 1 && slot !== 2) || !url) {
-    res.status(400).json({ error: 'id, slot (1|2) e url obrigatórios' })
+  if (!Number.isFinite(pieceId) || pieceId <= 0 || !slotValido(pieceId, slot) || !url) {
+    res.status(400).json({ error: `id, slot (1 a ${maxFotosDaPeca(pieceId)}) e url obrigatórios` })
     return
   }
   if (!pieceExists(pieceId)) {
@@ -442,8 +443,8 @@ router.post('/pieces/:id/photo/:slot', requireAuth, (req, res) => {
 router.post('/pieces/:id/photo/:slot/upload', requireAuth, upload.single('image'), (req, res) => {
   const pieceId = Number(req.params.id)
   const slot = Number(req.params.slot)
-  if (!Number.isFinite(pieceId) || pieceId <= 0 || (slot !== 1 && slot !== 2)) {
-    res.status(400).json({ error: 'id/slot inválidos' })
+  if (!Number.isFinite(pieceId) || pieceId <= 0 || !slotValido(pieceId, slot)) {
+    res.status(400).json({ error: `id/slot inválidos (esta peça aceita foto 1 a ${maxFotosDaPeca(pieceId)})` })
     return
   }
   if (!req.file) {
@@ -577,8 +578,8 @@ router.patch('/pieces/:id/photo/:slot', requireAuth, (req, res) => {
   const pieceId = Number(req.params.id)
   const slot = Number(req.params.slot)
   const crop = req.body?.crop
-  if (!Number.isFinite(pieceId) || pieceId <= 0 || (slot !== 1 && slot !== 2)) {
-    res.status(400).json({ error: 'id/slot inválidos' })
+  if (!Number.isFinite(pieceId) || pieceId <= 0 || !slotValido(pieceId, slot)) {
+    res.status(400).json({ error: `id/slot inválidos (esta peça aceita foto 1 a ${maxFotosDaPeca(pieceId)})` })
     return
   }
   if (crop !== 'rosto' && crop !== 'coracao' && crop !== 'face' && crop !== 'sem') {

@@ -17,6 +17,7 @@ import {
   updateEmojiAliases,
   updateOrderPiece,
   uploadPiecePhoto,
+  slotsVisiveis,
   type EmojiCatalogItem,
   type MarketplaceChatChannel,
   type OrderPiece,
@@ -24,6 +25,7 @@ import {
   type PecaTamanho,
   type PecaTipo,
   type PhotoCrop,
+  type PhotoSlot,
   type ShopeeChatMessage,
   type ShopeeQuotedMessage,
 } from './api'
@@ -520,9 +522,9 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
     piecesOverlayEl.classList.remove('open')
   })
 
-  let armed: { pieceId: number; slot: 1 | 2 } | null = null
+  let armed: { pieceId: number; slot: PhotoSlot } | null = null
 
-  function armSlot(pieceId: number, slot: 1 | 2): void {
+  function armSlot(pieceId: number, slot: PhotoSlot): void {
     armed = armed && armed.pieceId === pieceId && armed.slot === slot ? null : { pieceId, slot }
     messagesEl.classList.toggle('shopee-chat-picking', armed != null)
     // Fecha a gaveta de peças pra liberar o chat na hora de clicar na foto certa.
@@ -552,7 +554,7 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
       (t) => `<option value="${t}"${piece.tamanho === t ? ' selected' : ''}>${t}</option>`,
     ).join('')
 
-    function cropToggleHtml(slot: 1 | 2): string {
+    function cropToggleHtml(slot: PhotoSlot): string {
       const crop = piece.crops[slot] ?? 'rosto'
       const opt = (value: PhotoCrop, label: string) => `
         <label class="shopee-chat-piece-crop-opt${crop === value ? ' is-selected' : ''}">
@@ -570,7 +572,7 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
       `
     }
 
-    function slotHtml(slot: 1 | 2): string {
+    function slotHtml(slot: PhotoSlot): string {
       const has = piece.photos[slot]
       const pendingUrl = piece.pendingUrls[slot]
       const ajustadoEm = piece.compostas?.[slot] ?? null
@@ -631,8 +633,7 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
           <label>Tamanho <select class="shopee-chat-piece-field" data-field="tamanho">${tamanhoOpts}</select></label>
         </div>
         <div class="shopee-chat-piece-photos">
-          ${slotHtml(1)}
-          ${slotHtml(2)}
+          ${slotsVisiveis(piece).map(slotHtml).join('')}
         </div>
         <div class="shopee-chat-piece-emojis">
           ${emojiPickerHtml(piece.id, 1, piece.emoji1)}
@@ -700,7 +701,7 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
     })
     piecesEl.querySelectorAll<HTMLButtonElement>('.shopee-chat-piece-photo-pick').forEach((btn) => {
       btn.addEventListener('click', () => {
-        armSlot(Number(btn.dataset.pieceId), Number(btn.dataset.slot) as 1 | 2)
+        armSlot(Number(btn.dataset.pieceId), Number(btn.dataset.slot))
       })
     })
     piecesEl.querySelectorAll<HTMLInputElement>('.shopee-chat-piece-photo-upload-input').forEach((input) => {
@@ -709,7 +710,7 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
           const file = input.files?.[0]
           if (!file) return
           const pieceId = Number(input.dataset.pieceId)
-          const slot = Number(input.dataset.slot) as 1 | 2
+          const slot = Number(input.dataset.slot)
           try {
             await uploadPiecePhoto(pieceId, slot, file)
             void loadPieces()
@@ -724,7 +725,7 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
       btn.addEventListener('click', () => {
         void (async () => {
           const pieceId = Number(btn.dataset.pieceId)
-          const slot = Number(btn.dataset.slot) as 1 | 2
+          const slot = Number(btn.dataset.slot)
           try {
             btn.disabled = true
             const file = await fileFromClipboard()
@@ -740,7 +741,7 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
     })
     piecesEl.querySelectorAll<HTMLButtonElement>('.shopee-chat-piece-photo-remove').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        await removePiecePhoto(Number(btn.dataset.pieceId), Number(btn.dataset.slot) as 1 | 2)
+        await removePiecePhoto(Number(btn.dataset.pieceId), Number(btn.dataset.slot))
         void loadPieces()
       })
     })
@@ -748,7 +749,7 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
       btn.addEventListener('click', () => {
         void abrirPickerEditor({
           pieceId: Number(btn.dataset.pieceId),
-          slot: Number(btn.dataset.slot) as 1 | 2,
+          slot: Number(btn.dataset.slot),
           titulo: `${btn.dataset.molde ?? ''} — Foto ${btn.dataset.slot}`,
           onSalvo: () => void loadPieces(),
         })
@@ -757,7 +758,7 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
     piecesEl.querySelectorAll<HTMLInputElement>('.shopee-chat-piece-crop input[type=radio]').forEach((radio) => {
       radio.addEventListener('change', async () => {
         const pieceId = Number(radio.dataset.pieceId)
-        const slot = Number(radio.dataset.slot) as 1 | 2
+        const slot = Number(radio.dataset.slot)
         // só troca a classe visual localmente — loadPieces() reconstruiria o card
         // inteiro (inclusive o <img>), fazendo a foto "recarregar"/piscar à toa.
         const group = radio.closest('.shopee-chat-piece-crop')
@@ -1191,7 +1192,7 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
     if (!btn) return
     const fila: ItemFila[] = []
     for (const p of pieces) {
-      for (const slot of [1, 2] as const) {
+      for (const slot of slotsVisiveis(p)) {
         if (p.photos[slot] && p.crops[slot] !== 'sem') {
           fila.push({ pieceId: p.id, slot, titulo: `${p.molde} — Foto ${slot}` })
         }

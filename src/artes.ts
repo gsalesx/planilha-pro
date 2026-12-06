@@ -19,6 +19,7 @@ import {
   updateEmojiAliases,
   updateOrderPiece,
   uploadPiecePhoto,
+  slotsVisiveis,
   type ArtProject,
   type EmojiCatalogItem,
   type OrderPiece,
@@ -26,6 +27,7 @@ import {
   type PecaTamanho,
   type PecaTipo,
   type PhotoCrop,
+  type PhotoSlot,
 } from './api'
 import { openConfirmDialog, openPromptDialog } from './dialog'
 import { abrirPickerEditor } from './picker-editor'
@@ -421,7 +423,7 @@ async function boot(): Promise<void> {
       (t) => `<option value="${t}"${piece.tamanho === t ? ' selected' : ''}>${t}</option>`,
     ).join('')
 
-    function cropToggleHtml(slot: 1 | 2): string {
+    function cropToggleHtml(slot: PhotoSlot): string {
       const crop = piece.crops[slot] ?? 'rosto'
       const opt = (value: PhotoCrop, label: string) => `
         <label class="shopee-chat-piece-crop-opt${crop === value ? ' is-selected' : ''}">
@@ -439,7 +441,7 @@ async function boot(): Promise<void> {
       `
     }
 
-    function slotHtml(slot: 1 | 2): string {
+    function slotHtml(slot: PhotoSlot): string {
       const has = piece.photos[slot]
       const ajustadoEm = piece.compostas?.[slot] ?? null
       const semAjuste = (piece.crops[slot] ?? 'rosto') === 'sem'
@@ -492,8 +494,7 @@ async function boot(): Promise<void> {
           <label>Tamanho <select class="shopee-chat-piece-field" data-field="tamanho">${tamanhoOpts}</select></label>
         </div>
         <div class="shopee-chat-piece-photos">
-          ${slotHtml(1)}
-          ${slotHtml(2)}
+          ${slotsVisiveis(piece).map(slotHtml).join('')}
         </div>
         <div class="shopee-chat-piece-emojis">
           ${emojiPickerHtml(piece.id, 1, piece.emoji1)}
@@ -557,7 +558,7 @@ async function boot(): Promise<void> {
           const file = input.files?.[0]
           if (!file) return
           const pieceId = Number(input.dataset.pieceId)
-          const slot = Number(input.dataset.slot) as 1 | 2
+          const slot = Number(input.dataset.slot)
           try {
             await uploadPiecePhoto(pieceId, slot, file)
           } catch (error) {
@@ -571,7 +572,7 @@ async function boot(): Promise<void> {
 
     listEl.querySelectorAll<HTMLButtonElement>('.shopee-chat-piece-photo-remove').forEach((btn) => {
       btn.addEventListener('click', () => {
-        void removePiecePhoto(Number(btn.dataset.pieceId), Number(btn.dataset.slot) as 1 | 2).then(
+        void removePiecePhoto(Number(btn.dataset.pieceId), Number(btn.dataset.slot)).then(
           () => refreshCurrent(),
         )
       })
@@ -581,7 +582,7 @@ async function boot(): Promise<void> {
       input.addEventListener('change', () => {
         void setPiecePhotoCrop(
           Number(input.dataset.pieceId),
-          Number(input.dataset.slot) as 1 | 2,
+          Number(input.dataset.slot),
           input.value as PhotoCrop,
         ).then(() => refreshCurrent())
       })
@@ -591,7 +592,7 @@ async function boot(): Promise<void> {
       btn.addEventListener('click', () => {
         void abrirPickerEditor({
           pieceId: Number(btn.dataset.pieceId),
-          slot: Number(btn.dataset.slot) as 1 | 2,
+          slot: Number(btn.dataset.slot),
           titulo: `${btn.dataset.molde ?? ''} — Foto ${btn.dataset.slot}`,
           onSalvo: () => {
             if (currentProjectId) void selectProject(currentProjectId)

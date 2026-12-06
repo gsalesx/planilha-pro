@@ -7,6 +7,7 @@
  */
 
 import { db, nowMs } from './db.js'
+import { MAX_FOTOS_PADRAO, maxFotosDoWorkbook } from './fotos-limite.js'
 import {
   buildMolde,
   parseOrderPieces,
@@ -37,22 +38,28 @@ export interface OrderPieceRow {
 /** 'sem' = a foto escolhida entra inteira na arte, sem coração/recorte/rosto. */
 export type PhotoCrop = 'rosto' | 'coracao' | 'face' | 'sem'
 
+/** Valor por número da foto (1, 2, … até `maxFotos`). Sempre traz pelo menos as
+ *  chaves 1 e 2; nos pedidos manuais traz também as fotos 3+ que já existirem. */
+export type PorSlot<T> = Record<number, T>
+
 export interface PieceWithPhotos extends OrderPieceRow {
-  photos: { 1: boolean; 2: boolean }
+  /** Quantas fotos esta peça aceita: 2 nos marketplaces, 8 nos manuais (ver fotos-limite.ts). */
+  maxFotos: number
+  photos: PorSlot<boolean>
   /** Tipo de composição por foto — 'rosto' (recorte/cápsula) | 'coracao' | 'face'
    * (face cutout PicWish, sem moldura) | 'sem' (foto inteira, sem ajuste).
    * null = sem foto nesse slot ainda. */
-  crops: { 1: PhotoCrop | null; 2: PhotoCrop | null }
+  crops: PorSlot<PhotoCrop | null>
   /** URL do CDN Shopee pra foto escolhida mas AINDA NÃO baixada (hotlink direto —
    * ver piece_pending_photos). null = já confirmada/baixada, ou sem foto. */
-  pendingUrls: { 1: string | null; 2: string | null }
+  pendingUrls: PorSlot<string | null>
   /** Slot já ajustado no picker web → timestamp da composta (serve de
    *  cache-buster na miniatura). null = ainda não ajustado. */
-  compostas: { 1: number | null; 2: number | null }
+  compostas: PorSlot<number | null>
   /** updated_at de piece_images por slot — cache-buster da FOTO CRUA na miniatura.
    *  Sem isso, trocar a foto (upload manual) não muda a URL e o navegador continua
    *  mostrando a versão antiga em cache (24h, ver rota GET /photo/:slot). null = sem foto. */
-  fotosUpdatedAt: { 1: number | null; 2: number | null }
+  fotosUpdatedAt: PorSlot<number | null>
 }
 
 function attachPhotos(piece: OrderPieceRow): PieceWithPhotos {
@@ -76,24 +83,27 @@ function attachPhotos(piece: OrderPieceRow): PieceWithPhotos {
   )
   const updatedAtBySlot = new Map(confirmed.map((r) => [r.slot, r.updated_at]))
 
-  const slot1 = pendingBySlot.get(1)
-  const slot2 = pendingBySlot.get(2)
-  return {
-    ...piece,
-    photos: { 1: confirmedBySlot.has(1) || pendingBySlot.has(1), 2: confirmedBySlot.has(2) || pendingBySlot.has(2) },
-    crops: {
-      1: (slot1?.crop as PhotoCrop | undefined) ?? confirmedBySlot.get(1) ?? null,
-      2: (slot2?.crop as PhotoCrop | undefined) ?? confirmedBySlot.get(2) ?? null,
-    },
-    pendingUrls: { 1: slot1?.url ?? null, 2: slot2?.url ?? null },
+  const maxFotos = maxFotosDoWorkbook(piece.workbook_id)
+  // Chaves 1 e 2 sempre (a tela conta com elas); 3+ só nos manuais e só até o maior
+  // número que já tem foto — a tela decide quantos espaços vazios mostra.
+  const maiorComFoto = Math.max(0, ...confirmed.map((r) => r.slot), ...pending.map((r) => r.slot))
+  const ultimo = Math.min(maxFotos, Math.max(MAX_FOTOS_PADRAO, maiorComFoto))
+  const photos: PorSlot<boolean> = {}
+  const crops: PorSlot<PhotoCrop | null> = {}
+  const pendingUrls: PorSlot<string | null> = {}
+  const compostas: PorSlot<number | null> = {}
+  const fotosUpdatedAt: PorSlot<number | null> = {}
+  for (let slot = 1; slot <= ultimo; slot++) {
+    const pend = pendingBySlot.get(slot)
+    photos[slot] = confirmedBySlot.has(slot) || Boolean(pend)
+    crops[slot] = (pend?.crop as PhotoCrop | undefined) ?? confirmedBySlot.get(slot) ?? null
+    pendingUrls[slot] = pend?.url ?? null
     // Pendência = foto nova ainda não baixada: não mostrar composta antiga como
     // "já ajustada" (bug: upload manual + escolher do chat depois).
-    compostas: {
-      1: slot1 ? null : (ajustadoBySlot.get(1) ?? null),
-      2: slot2 ? null : (ajustadoBySlot.get(2) ?? null),
-    },
-    fotosUpdatedAt: { 1: updatedAtBySlot.get(1) ?? null, 2: updatedAtBySlot.get(2) ?? null },
+    compostas[slot] = pend ? null : (ajustadoBySlot.get(slot) ?? null)
+    fotosUpdatedAt[slot] = updatedAtBySlot.get(slot) ?? null
   }
+  return { ...piece, maxFotos, photos, crops, pendingUrls, compostas, fotosUpdatedAt }
 }
 
 export function listPieces(workbookId: string, orderKey: string): PieceWithPhotos[] {

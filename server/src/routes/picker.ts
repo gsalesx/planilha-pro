@@ -26,6 +26,7 @@ import { env } from '../env.js'
 import { resolverArquivoEmojiPorNome } from '../emoji-catalog.js'
 import { recortarRosto, removerFundo } from '../picwish.js'
 import { ARTES_WORKBOOK_ID } from './artes.js'
+import { slotValido, slotsDaPeca } from '../fotos-limite.js'
 import { fetchShopeeCdn } from './pieces.js'
 import {
   CANVAS_POR_MOLDE,
@@ -312,7 +313,7 @@ function trocarArquivo(antigo: string, novo: string, dados: Buffer): void {
 function parseIds(req: { params: Record<string, string> }): { pieceId: number; slot: number } | null {
   const pieceId = Number(req.params.id)
   const slot = Number(req.params.slot)
-  if (!Number.isInteger(pieceId) || (slot !== 1 && slot !== 2)) return null
+  if (!Number.isInteger(pieceId) || !slotValido(pieceId, slot)) return null
   return { pieceId, slot }
 }
 
@@ -713,7 +714,8 @@ function slotEntraNaArte(l: LinhaFoto | undefined): boolean {
 /** Resolve fotos + emojis de uma peça (comum a molde único e conjunto). */
 async function resolverInsumosPeca(peca: LinhaPeca): Promise<{ fotos: Buffer[]; emojis: Buffer[] }> {
   const fotos: Buffer[] = []
-  for (const slot of [1, 2]) {
+  // 2 fotos nos marketplaces; até 8 nos pedidos manuais (fotos-limite.ts).
+  for (const slot of slotsDaPeca(peca.id)) {
     const l = await garantirFoto(peca.id, slot)
     if (!l) continue
     const bytes = await bytesDaFoto(l)
@@ -1397,7 +1399,7 @@ async function gerarEGuardarPrint(pieceId: number, workbookId: string): Promise<
   const arte = await gerarArteDaPecaCache(pieceId, workbookId)
   const jpg = await jpgPraPrint(arte.nome, arte.jpg)
   // nFotos = quantas fotos a arte usa; define a largura da unidade do padrão.
-  const nFotos = [1, 2].filter((slot) => slotEntraNaArte(foto(pieceId, slot))).length
+  const nFotos = slotsDaPeca(pieceId).filter((slot) => slotEntraNaArte(foto(pieceId, slot))).length
   const print = await gerarPrint4x4(jpg, Math.max(1, nFotos))
 
   const col = colunaDaPeca(peca.seq)

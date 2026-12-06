@@ -46,7 +46,7 @@ import loginRouter from './routes/login.js'
 import parseIssuesRouter from './routes/parse-issues.js'
 import { limiteFotosYmd, limparFotosAntigas } from './limpar-fotos-antigas.js'
 import { gravarRelatorioAjustes, talvezRodarLeituraNoturna } from './relatorio-ajustes.js'
-import { montarDatasPendentes } from './montagem-ia.js'
+import { montagemNoturna, montarDatasPendentes } from './montagem-ia.js'
 import relatorioAjustesRouter from './routes/relatorio-ajustes.js'
 import iaRouter from './routes/ia.js'
 import pickerRouter, { limparArtesExpiradas } from './routes/picker.js'
@@ -206,6 +206,8 @@ setInterval(() => void talvezRodarLeituraNoturna().catch((e) => console.warn('[r
 setTimeout(() => void talvezRodarLeituraNoturna().catch((e) => console.warn('[relatorio-ajustes]', e)), 5 * 60 * 1000)
 // Montagem da IA (rascunho das artes) das datas pedidas em IA_MONTAR_DATAS — uma vez por data.
 setTimeout(() => void montarDatasPendentes().catch((e) => console.warn('[montagem-ia]', e)), 2 * 60 * 1000)
+// Rodada da madrugada com o leitor Claude (só age dentro da janela de horário).
+setInterval(() => void montagemNoturna().catch((e) => console.warn('[montagem-ia] noite', e)), 10 * 60 * 1000)
 
 // Foto e arte de pedido com mais de 15 dias saem do disco. A linha do pedido fica.
 // Antes de apagar, o relatório lê o que ainda não foi lido desses pedidos.
