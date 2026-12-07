@@ -1,11 +1,12 @@
 /**
- * Conferência de embalagem: tela cheia, um cliente por vez, com a prévia grande à
+ * Tela da prévia: abre ao clicar na foto de um pedido na planilha. Prévia grande à
  * esquerda e o resumo do pedido à direita.
  *
- * - ↓ / ↑ troca de cliente; ← / → passa as prévias do mesmo cliente.
+ * - ↓ / ↑ vai para o próximo / anterior cliente; ← / → passa as prévias do mesmo cliente.
  * - Enter = Concluído (etiqueta Correto no nome); E = Erro (etiqueta Erro no nome).
  * - Concluído só vale depois de ver todas as prévias do cliente; senão abre a
- *   primeira que falta. ↓ com prévia faltando pede um segundo ↓ para pular.
+ *   primeira que falta.
+ * - Esc fecha e volta para a planilha.
  *
  * Os clientes saem das linhas visíveis da planilha (respeita data, filtros e ordem),
  * agrupadas pelo ID do pedido (linha principal + unidades filhas).
@@ -55,8 +56,9 @@ export interface ConferenciaOptions {
   /** linhas na ordem em que aparecem na planilha */
   rows: number[]
   photoCols: readonly number[]
-  /** linha selecionada: a conferência começa no cliente dela */
+  /** foto clicada: a tela abre nela */
   startRow?: number | null
+  startCol?: number | null
   imageSrc: (img: CellImage) => string
   /** etiqueta atual do nome (bg da coluna do destinatário) da peça */
   etiquetaAtual: (orderKey: string) => string | null
@@ -68,11 +70,12 @@ function texto(v: unknown): string {
   return v == null ? '' : String(v).trim()
 }
 
-function montarClientes(o: ConferenciaOptions): { clientes: Cliente[]; inicio: number } {
+function montarClientes(o: ConferenciaOptions): { clientes: Cliente[]; inicio: number; inicioFoto: number } {
   const { sheet } = o
   const porId = new Map<string, Cliente>()
   const clientes: Cliente[] = []
   let inicio = 0
+  let inicioFoto = 0
   for (const r of o.rows) {
     const row = sheet.rows[r] ?? []
     const orderKey = sheet.rowKeys?.[r] ?? texto(row[COL_ID])
@@ -105,6 +108,7 @@ function montarClientes(o: ConferenciaOptions): { clientes: Cliente[]; inicio: n
       c.fotos.push({ peca: pi, lado: 0, ladosNaPeca: 1, src: '', chave: `${orderKey}#vazia` })
     } else {
       imgs.forEach((x, k) => {
+        if (o.startRow === r && o.startCol === x.col) inicioFoto = c!.fotos.length
         peca.fotos.push(c!.fotos.length)
         c!.fotos.push({
           peca: pi,
@@ -130,7 +134,7 @@ function montarClientes(o: ConferenciaOptions): { clientes: Cliente[]; inicio: n
       p.titulo = total > 1 ? `${p.produto} ${n} de ${total}` : p.produto
     }
   }
-  return { clientes, inicio }
+  return { clientes, inicio, inicioFoto }
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -149,13 +153,12 @@ function plural(n: number, um: string, varios: string): string {
 }
 
 export function openConferencia(o: ConferenciaOptions): void {
-  const { clientes, inicio } = montarClientes(o)
+  const { clientes, inicio, inicioFoto } = montarClientes(o)
   if (clientes.length === 0) return
 
   let ci = inicio
-  let fi = 0
+  let fi = Math.min(inicioFoto, clientes[inicio].fotos.length - 1)
   let aviso = ''
-  let pularConfirmado = false
   let ocupado = false
   const vistas = new Set<string>()
   /** marcação feita nesta conferência (antes do servidor responder) */
@@ -196,7 +199,6 @@ export function openConferencia(o: ConferenciaOptions): void {
     ci = novoCi
     fi = novoFi
     aviso = ''
-    pularConfirmado = false
     marcarVista()
     preCarregar(ci + 1)
     render()
@@ -205,13 +207,6 @@ export function openConferencia(o: ConferenciaOptions): void {
   const proximoCliente = () => {
     if (ci >= clientes.length - 1) {
       aviso = 'Esse é o último cliente da lista.'
-      render()
-      return
-    }
-    const f = faltando(ci)
-    if (f.length && !marcaDe(ci) && !pularConfirmado) {
-      pularConfirmado = true
-      aviso = `Ainda ${f.length === 1 ? 'falta 1 prévia' : `faltam ${f.length} prévias`} deste cliente. Aperte ↓ de novo para pular mesmo assim.`
       render()
       return
     }
@@ -298,7 +293,7 @@ export function openConferencia(o: ConferenciaOptions): void {
     // Barra de cima
     const topo = el('div', 'conf-topo')
     const esq = el('div', 'conf-topo-esq')
-    esq.appendChild(el('span', 'conf-topo-titulo', 'Conferência de embalagem'))
+    esq.appendChild(el('span', 'conf-topo-titulo', 'Prévia do pedido'))
     const dica = el('span', 'conf-dica')
     dica.innerHTML =
       '<kbd>↑</kbd> <kbd>↓</kbd> cliente · <kbd>←</kbd> <kbd>→</kbd> prévias · <kbd>Enter</kbd> concluído · <kbd>E</kbd> erro · <kbd>Esc</kbd> sair'

@@ -161,7 +161,6 @@ function buildShell() {
       <div class="etiqueta-bar" role="toolbar" aria-label="Etiquetas">
         <span id="selection-count" style="font-size:12px;color:#475569;font-weight:600;">1 linha selecionada</span>
         <button type="button" class="pending-mutations-btn" id="pending-mutations-btn" hidden>Pendências: 0</button>
-        <button type="button" class="btn conferencia-btn" id="conferencia-btn" title="Conferir pedido por pedido com a prévia grande (setas do teclado). Começa no pedido selecionado.">📦 Conferência</button>
         <span style="margin-right:auto"></span>
         <div class="zoom-controls" role="group" aria-label="Zoom da planilha">
           <button type="button" class="zoom-btn" id="zoom-out" title="Diminuir zoom" aria-label="Diminuir zoom">−</button>
@@ -1245,8 +1244,8 @@ function rowIndexByKey(sheet: SheetData, key: string): number {
   return sheet.rows.findIndex((r) => String(r?.[ID_COL] ?? '').trim() === key)
 }
 
-/** Conferência de embalagem: prévia grande + etiqueta Correto/Erro no nome. */
-function abrirConferencia() {
+/** Tela da prévia (clique na foto): prévia grande + resumo do pedido + etiqueta Correto/Erro. */
+function abrirConferencia(startRow: number, startCol: number) {
   if (!workbook || !currentWorkbookId) return
   const sheet = workbook.sheets[workbook.sheetOrder[0]]
   if (!sheet) return
@@ -1260,7 +1259,8 @@ function abrirConferencia() {
     sheet,
     rows,
     photoCols: grid.getPhotoColumnIndices(),
-    startRow: grid.getSelection()?.row ?? null,
+    startRow,
+    startCol,
     imageSrc: (img) => grid.imageSrc(img),
     etiquetaAtual: (key) => {
       const s = atual()
@@ -1293,16 +1293,6 @@ function abrirConferencia() {
       }
     },
   })
-}
-
-function bindConferencia() {
-  const btn = document.querySelector<HTMLButtonElement>('#conferencia-btn')
-  if (!btn) return
-  if (isReviewSession()) {
-    btn.hidden = true
-    return
-  }
-  btn.addEventListener('click', () => abrirConferencia())
 }
 
 function bindEtiquetas() {
@@ -2391,6 +2381,7 @@ async function enterWorkbook(workbookId: string) {
     onChatRequest: review ? undefined : handleChatRequest,
     onPreviewRequest: review ? undefined : handlePreviewRequest,
     onPrintLabelRequest: review ? undefined : handlePrintLabelRequest,
+    onImageOpen: review ? undefined : (row, col) => abrirConferencia(row, col),
     onViewStateChange: () => {
       setUrlGridViewState(grid.getViewState())
       updateStatusCounts()
@@ -2403,7 +2394,6 @@ async function enterWorkbook(workbookId: string) {
   bindDropZone()
   bindSearch()
   bindEtiquetas()
-  bindConferencia()
   if (!review) bindClipboardPaste()
   bindLogout()
   bindBackButton()

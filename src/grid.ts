@@ -113,6 +113,8 @@ export interface GridCallbacks {
   /** `withMessage` = também manda o aviso de prazo no chat depois da prévia. */
   onPreviewRequest?(rowIndex: number, colIndex: number, withMessage?: boolean): void
   onPrintLabelRequest?(rowIndex: number, colIndex: number): void
+  /** Clique na foto: abre a tela da prévia (com navegação). Sem isso, abre o lightbox simples. */
+  onImageOpen?(rowIndex: number, colIndex: number): void
   onViewStateChange?(): void
 }
 
@@ -950,7 +952,8 @@ export class GridView {
         img.addEventListener('click', (event) => {
           event.stopPropagation()
           this.select(row, col)
-          openImageLightbox(fullUrl, meta.fileName)
+          if (this.callbacks.onImageOpen) this.callbacks.onImageOpen(row, col)
+          else openImageLightbox(fullUrl, meta.fileName)
         })
         const copyBtn = document.createElement('button')
         copyBtn.type = 'button'
