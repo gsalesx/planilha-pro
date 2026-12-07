@@ -427,6 +427,36 @@ export class GridView {
     return this.visibleOrder.length
   }
 
+  /** Linhas na ordem em que aparecem (data, filtros e ordenação aplicados). */
+  getVisibleRows(): number[] {
+    return [...this.visibleOrder]
+  }
+
+  /** URL da foto (servidor ou blob local), igual à usada na célula. */
+  imageSrc(img: { url?: string; blob?: Blob; updatedAt?: number }, thumb?: number): string {
+    return this.resolveImageSrc(img, thumb)
+  }
+
+  /** Etiqueta (cor de fundo) em linhas específicas, sem depender da seleção. */
+  setCellBackgroundAt(rows: number[], col: number, color: string | null) {
+    const sheet = this.getActiveSheet()
+    if (!sheet) return
+    sheet.cellStyles ||= {}
+    for (const r of rows) {
+      const key = `${r}:${col}`
+      if (color) {
+        sheet.cellStyles[key] = { ...(sheet.cellStyles[key] ?? {}), bg: color }
+      } else {
+        const current = sheet.cellStyles[key]
+        if (current) {
+          delete current.bg
+          if (Object.keys(current).length === 0) delete sheet.cellStyles[key]
+        }
+      }
+    }
+    this.render()
+  }
+
   getTotalRowCount(): number {
     return this.getActiveSheet()?.rows.length ?? 0
   }

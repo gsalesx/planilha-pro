@@ -5275,3 +5275,82 @@ table.sheet tbody tr.row-grupo-fim th {
     white-space: nowrap;
   }
 }
+
+/* ===========================================================
+   Conferência de embalagem (src/conferencia.ts)
+   =========================================================== */
+.conf-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  background: #f4f4f5;
+  color: #18181b;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px;
+  box-sizing: border-box;
+  font-family: Inter, system-ui, sans-serif;
+}
+.conf-overlay button { font-family: inherit; cursor: pointer; }
+.conf-topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; color: #3f3f46; }
+.conf-topo-esq, .conf-topo-dir { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.conf-topo-dir { font-size: 14px; }
+.conf-topo-titulo { font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #52525b; }
+.conf-dica kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 5px; border: 1px solid #d4d4d8; border-bottom-width: 3px; border-radius: 5px; background: #fff; font: 700 12px Inter, system-ui, sans-serif; color: #3f3f46; }
+.conf-ok-txt { color: #15803d; font-weight: 600; }
+.conf-erro-txt { color: #b91c1c; font-weight: 600; }
+.conf-sair { height: 36px; padding: 0 14px; border: 1px solid #d4d4d8; border-radius: 8px; background: #fff; font-size: 14px; font-weight: 600; color: #18181b; }
+.conf-corpo { flex: 1; min-height: 0; display: flex; gap: 12px; }
+.conf-previa { flex: 0 0 78%; min-width: 0; position: relative; background: #e4e4e7; border-radius: 14px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.conf-previa-img { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; user-select: none; }
+.conf-previa-vazia { font-size: 28px; font-weight: 800; color: #b45309; background: #fef3c7; border: 2px dashed #d97706; border-radius: 14px; padding: 28px 36px; }
+.conf-previa-rotulos { position: absolute; top: 14px; left: 14px; right: 200px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; z-index: 1; pointer-events: none; }
+.conf-previa-peca { background: #18181b; color: #fff; border-radius: 8px; padding: 8px 14px; font-size: 22px; font-weight: 800; }
+.conf-previa-lado { background: #fde68a; color: #78350f; border-radius: 8px; padding: 6px 12px; font-size: 18px; font-weight: 800; }
+.conf-previa-modelo { position: absolute; top: 14px; right: 14px; z-index: 1; max-width: 190px; background: #fff; border-radius: 8px; padding: 8px 14px; font-size: 18px; font-weight: 800; text-align: right; pointer-events: none; }
+.conf-seta { position: absolute; top: 50%; transform: translateY(-50%); z-index: 1; width: 60px; height: 60px; border-radius: 50%; border: 0; background: rgba(255,255,255,.92); font-size: 30px; font-weight: 700; color: #18181b; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+.conf-seta:disabled { opacity: .35; cursor: default; }
+.conf-seta-esq { left: 14px; }
+.conf-seta-dir { right: 14px; }
+.conf-painel { flex: 1 1 0; min-width: 0; background: #fff; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+.conf-cab { display: flex; flex-direction: column; gap: 4px; }
+.conf-nome { align-self: flex-start; border-radius: 8px; padding: 2px 8px; margin-left: -8px; }
+.conf-nome h1 { margin: 0; font-size: 28px; line-height: 1.15; font-weight: 800; overflow-wrap: anywhere; }
+.conf-marca-ok { font-size: 13px; font-weight: 700; color: #15803d; }
+.conf-marca-erro { font-size: 13px; font-weight: 700; color: #b91c1c; }
+.conf-pedido { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; background: #eef2ff; border: 2px solid #6366f1; border-radius: 10px; padding: 8px 10px; }
+.conf-pedido-rotulo { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #3730a3; }
+.conf-pedido-id { font-size: 22px; font-weight: 800; letter-spacing: .02em; color: #1e1b4b; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; user-select: all; }
+.conf-usuario { font-size: 12px; color: #52525b; }
+.conf-resumo { background: #18181b; color: #fff; border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+.conf-resumo-item { font-size: 17px; font-weight: 800; line-height: 1.25; overflow-wrap: anywhere; }
+.conf-resumo-fotos { font-size: 15px; font-weight: 700; color: #fde68a; }
+.conf-pecas { display: flex; flex-direction: column; gap: 6px; }
+.conf-peca { display: flex; align-items: center; gap: 6px; border: 1px solid #d4d4d8; border-radius: 10px; padding: 5px 6px 5px 10px; background: #fff; }
+.conf-peca.is-completa { background: #f0fdf4; }
+.conf-peca.is-atual { border: 3px solid #18181b; }
+.conf-peca-titulo { flex: 1; min-width: 0; font-size: 14px; font-weight: 800; }
+.conf-chip { min-width: 72px; height: 40px; padding: 0 8px; border-radius: 8px; border: 2px dashed #a1a1aa; background: #fff; color: #18181b; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.conf-chip.is-vista { border: 2px solid #16a34a; background: #bbf7d0; }
+.conf-chip.is-atual { border: 2px solid #18181b; background: #18181b; color: #fff; }
+.conf-prog { display: flex; flex-direction: column; gap: 5px; }
+.conf-prog-txt { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; }
+.conf-falta { color: #b45309; }
+.conf-tudo { color: #15803d; }
+.conf-barra { height: 10px; background: #e4e4e7; border-radius: 5px; overflow: hidden; }
+.conf-barra-cheia { height: 10px; background: #16a34a; border-radius: 5px; }
+.conf-aviso { background: #eef2ff; color: #3730a3; border-radius: 10px; padding: 10px 12px; font-size: 13px; font-weight: 600; }
+.conf-botoes { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
+.conf-btn-ok, .conf-btn-erro { border: 0; border-radius: 12px; color: #fff; font-weight: 800; }
+.conf-btn-ok { height: 56px; background: #16a34a; font-size: 18px; }
+.conf-btn-ok.is-bloqueado { background: #e4e4e7; color: #3f3f46; }
+.conf-btn-erro { height: 48px; background: #dc2626; font-size: 17px; }
+.conf-btn-ok:disabled, .conf-btn-erro:disabled { opacity: .6; cursor: wait; }
+@media (max-width: 900px) {
+  .conf-corpo { flex-direction: column; }
+  .conf-previa { flex: 1 1 60%; }
+  .conf-painel { flex: 0 0 auto; max-height: 45%; }
+  .conf-dica { display: none; }
+}
+.etiqueta-bar .conferencia-btn { height: 30px; padding: 0 12px; font-size: 13px; white-space: nowrap; }

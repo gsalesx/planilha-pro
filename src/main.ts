@@ -59,6 +59,7 @@ import {
   marketplaceStatusMatchValues,
 } from './shopee-workbook'
 import { openShopeeChatPanel } from './shopee-chat-panel'
+import { openConferencia } from './conferencia'
 import { FIXED_HEADERS, parseXlsx } from './xlsx-parser'
 
 acompanharTecladoVirtual()
@@ -160,6 +161,7 @@ function buildShell() {
       <div class="etiqueta-bar" role="toolbar" aria-label="Etiquetas">
         <span id="selection-count" style="font-size:12px;color:#475569;font-weight:600;">1 linha selecionada</span>
         <button type="button" class="pending-mutations-btn" id="pending-mutations-btn" hidden>Pendências: 0</button>
+        <button type="button" class="btn btn-primary conferencia-btn" id="conferencia-btn" title="Conferir pedido por pedido com a prévia grande (setas do teclado). Começa no pedido selecionado.">📦 Conferência</button>
         <span style="margin-right:auto"></span>
         <div class="zoom-controls" role="group" aria-label="Zoom da planilha">
           <button type="button" class="zoom-btn" id="zoom-out" title="Diminuir zoom" aria-label="Diminuir zoom">−</button>
@@ -1231,6 +1233,76 @@ function bindClipboardPaste() {
       return
     }
   })
+}
+
+/** Linha atual de um pedido pela chave (a planilha pode ter sido recarregada). */
+function rowIndexByKey(sheet: SheetData, key: string): number {
+  const keys = sheet.rowKeys
+  if (keys) {
+    const i = keys.indexOf(key)
+    if (i >= 0) return i
+  }
+  return sheet.rows.findIndex((r) => String(r?.[ID_COL] ?? '').trim() === key)
+}
+
+/** Conferência de embalagem: prévia grande + etiqueta Correto/Erro no nome. */
+function abrirConferencia() {
+  if (!workbook || !currentWorkbookId) return
+  const sheet = workbook.sheets[workbook.sheetOrder[0]]
+  if (!sheet) return
+  const rows = grid.getVisibleRows()
+  if (rows.length === 0) {
+    openAlertDialog({ title: 'Conferência', body: 'Nenhum pedido na tela com os filtros atuais.' })
+    return
+  }
+  const atual = () => (workbook ? workbook.sheets[workbook.sheetOrder[0]] : undefined)
+  openConferencia({
+    sheet,
+    rows,
+    photoCols: grid.getPhotoColumnIndices(),
+    startRow: grid.getSelection()?.row ?? null,
+    imageSrc: (img) => grid.imageSrc(img),
+    etiquetaAtual: (key) => {
+      const s = atual()
+      if (!s) return null
+      const r = rowIndexByKey(s, key)
+      return r >= 0 ? s.cellStyles?.[`${r}:${RECIPIENT_COLUMN_INDEX}`]?.bg ?? null : null
+    },
+    marcar: async (keys, cor) => {
+      const s = atual()
+      const linhas = s ? keys.map((k) => rowIndexByKey(s, k)).filter((r) => r >= 0) : []
+      const antes = new Map(linhas.map((r) => [r, s?.cellStyles?.[`${r}:${RECIPIENT_COLUMN_INDEX}`]?.bg ?? null]))
+      grid.setCellBackgroundAt(linhas, RECIPIENT_COLUMN_INDEX, cor)
+      let falha: unknown = null
+      await enqueueMutation(async () => {
+        if (!currentWorkbookId) return
+        for (const key of keys) {
+          try {
+            await patchOrderDelta(currentWorkbookId, key, {
+              stylePatches: [{ col: RECIPIENT_COLUMN_INDEX, bg: cor }],
+            })
+          } catch (error) {
+            falha = error
+          }
+        }
+        setStatusText(falha ? 'Falha ao salvar etiqueta' : 'Etiqueta salva')
+      })
+      if (falha) {
+        for (const [r, bg] of antes) grid.setCellBackgroundAt([r], RECIPIENT_COLUMN_INDEX, bg)
+        throw falha
+      }
+    },
+  })
+}
+
+function bindConferencia() {
+  const btn = document.querySelector<HTMLButtonElement>('#conferencia-btn')
+  if (!btn) return
+  if (isReviewSession()) {
+    btn.hidden = true
+    return
+  }
+  btn.addEventListener('click', () => abrirConferencia())
 }
 
 function bindEtiquetas() {
@@ -2331,6 +2403,7 @@ async function enterWorkbook(workbookId: string) {
   bindDropZone()
   bindSearch()
   bindEtiquetas()
+  bindConferencia()
   if (!review) bindClipboardPaste()
   bindLogout()
   bindBackButton()

@@ -1,0 +1,431 @@
+/**
+ * Conferência de embalagem: tela cheia, um cliente por vez, com a prévia grande à
+ * esquerda e o resumo do pedido à direita.
+ *
+ * - ↓ / ↑ troca de cliente; ← / → passa as prévias do mesmo cliente.
+ * - Enter = Concluído (etiqueta Correto no nome); E = Erro (etiqueta Erro no nome).
+ * - Concluído só vale depois de ver todas as prévias do cliente; senão abre a
+ *   primeira que falta. ↓ com prévia faltando pede um segundo ↓ para pular.
+ *
+ * Os clientes saem das linhas visíveis da planilha (respeita data, filtros e ordem),
+ * agrupadas pelo ID do pedido (linha principal + unidades filhas).
+ */
+import type { CellImage, SheetData } from './types'
+
+export const CONF_COR_CORRETO = '#86efac'
+export const CONF_COR_ERRO = '#fca5a5'
+
+const COL_ID = 0
+const COL_PRODUTO = 1
+const COL_MODELO = 2
+const COL_USUARIO = 4
+const COL_NOME = 6
+
+interface Foto {
+  /** índice da peça (linha) dentro do cliente */
+  peca: number
+  /** posição da foto dentro da peça (0, 1…) e total de fotos da peça */
+  lado: number
+  ladosNaPeca: number
+  src: string
+  /** chave estável para marcar como vista */
+  chave: string
+}
+
+interface Peca {
+  orderKey: string
+  produto: string
+  modelo: string
+  titulo: string
+  fotos: number[]
+}
+
+interface Cliente {
+  id: string
+  nome: string
+  usuario: string
+  orderKeys: string[]
+  pecas: Peca[]
+  fotos: Foto[]
+  itens: Array<{ qtd: number; nome: string }>
+}
+
+export interface ConferenciaOptions {
+  sheet: SheetData
+  /** linhas na ordem em que aparecem na planilha */
+  rows: number[]
+  photoCols: readonly number[]
+  /** linha selecionada: a conferência começa no cliente dela */
+  startRow?: number | null
+  imageSrc: (img: CellImage) => string
+  /** etiqueta atual do nome (bg da coluna do destinatário) da peça */
+  etiquetaAtual: (orderKey: string) => string | null
+  /** grava a etiqueta no nome de todas as linhas do pedido */
+  marcar: (orderKeys: string[], cor: string) => Promise<void>
+}
+
+function texto(v: unknown): string {
+  return v == null ? '' : String(v).trim()
+}
+
+function montarClientes(o: ConferenciaOptions): { clientes: Cliente[]; inicio: number } {
+  const { sheet } = o
+  const porId = new Map<string, Cliente>()
+  const clientes: Cliente[] = []
+  let inicio = 0
+  for (const r of o.rows) {
+    const row = sheet.rows[r] ?? []
+    const orderKey = sheet.rowKeys?.[r] ?? texto(row[COL_ID])
+    const id = texto(row[COL_ID]) || orderKey
+    if (!id) continue
+    let c = porId.get(id)
+    if (!c) {
+      c = { id, nome: '', usuario: '', orderKeys: [], pecas: [], fotos: [], itens: [] }
+      porId.set(id, c)
+      clientes.push(c)
+    }
+    if (o.startRow === r) inicio = clientes.indexOf(c)
+    if (!c.nome) c.nome = texto(row[COL_NOME])
+    if (!c.usuario) c.usuario = texto(row[COL_USUARIO])
+    c.orderKeys.push(orderKey)
+    const pi = c.pecas.length
+    const peca: Peca = {
+      orderKey,
+      produto: texto(row[COL_PRODUTO]) || 'Peça',
+      modelo: texto(row[COL_MODELO]),
+      titulo: '',
+      fotos: [],
+    }
+    const imgs = o.photoCols
+      .map((col) => ({ col, img: sheet.images[`${r}:${col}`] }))
+      .filter((x) => x.img && (x.img.url || x.img.blob))
+    if (imgs.length === 0) {
+      // Peça sem prévia ainda conta: aparece como "sem prévia" para não passar batido.
+      peca.fotos.push(c.fotos.length)
+      c.fotos.push({ peca: pi, lado: 0, ladosNaPeca: 1, src: '', chave: `${orderKey}#vazia` })
+    } else {
+      imgs.forEach((x, k) => {
+        peca.fotos.push(c!.fotos.length)
+        c!.fotos.push({
+          peca: pi,
+          lado: k,
+          ladosNaPeca: imgs.length,
+          src: o.imageSrc(x.img!),
+          chave: `${orderKey}#${x.col}`,
+        })
+      })
+    }
+    c.pecas.push(peca)
+  }
+  for (const c of clientes) {
+    if (!c.nome) c.nome = c.usuario || c.id
+    const contagem = new Map<string, number>()
+    for (const p of c.pecas) contagem.set(p.produto, (contagem.get(p.produto) ?? 0) + 1)
+    c.itens = [...contagem].map(([nome, qtd]) => ({ qtd, nome }))
+    const vistos = new Map<string, number>()
+    for (const p of c.pecas) {
+      const total = contagem.get(p.produto) ?? 1
+      const n = (vistos.get(p.produto) ?? 0) + 1
+      vistos.set(p.produto, n)
+      p.titulo = total > 1 ? `${p.produto} ${n} de ${total}` : p.produto
+    }
+  }
+  return { clientes, inicio }
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className?: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag)
+  if (className) node.className = className
+  if (text != null) node.textContent = text
+  return node
+}
+
+function plural(n: number, um: string, varios: string): string {
+  return `${n} ${n === 1 ? um : varios}`
+}
+
+export function openConferencia(o: ConferenciaOptions): void {
+  const { clientes, inicio } = montarClientes(o)
+  if (clientes.length === 0) return
+
+  let ci = inicio
+  let fi = 0
+  let aviso = ''
+  let pularConfirmado = false
+  let ocupado = false
+  const vistas = new Set<string>()
+  /** marcação feita nesta conferência (antes do servidor responder) */
+  const marcas = new Map<number, 'ok' | 'erro'>()
+
+  const overlay = el('div', 'conf-overlay')
+  overlay.setAttribute('role', 'dialog')
+  overlay.setAttribute('aria-modal', 'true')
+  overlay.setAttribute('aria-label', 'Conferência de embalagem')
+  document.body.appendChild(overlay)
+
+  const marcaDe = (i: number): 'ok' | 'erro' | null => {
+    const local = marcas.get(i)
+    if (local) return local
+    const cores = clientes[i].orderKeys.map((k) => (o.etiquetaAtual(k) ?? '').toLowerCase())
+    if (cores.length && cores.every((c) => c === CONF_COR_CORRETO)) return 'ok'
+    if (cores.some((c) => c === CONF_COR_ERRO)) return 'erro'
+    return null
+  }
+
+  const marcarVista = () => {
+    const f = clientes[ci]?.fotos[fi]
+    if (f) vistas.add(f.chave)
+  }
+
+  const faltando = (i: number) => clientes[i].fotos.map((f, k) => (vistas.has(f.chave) ? -1 : k)).filter((k) => k >= 0)
+
+  const preCarregar = (i: number) => {
+    for (const f of clientes[i]?.fotos ?? []) {
+      if (f.src) {
+        const img = new Image()
+        img.src = f.src
+      }
+    }
+  }
+
+  const ir = (novoCi: number, novoFi: number) => {
+    ci = novoCi
+    fi = novoFi
+    aviso = ''
+    pularConfirmado = false
+    marcarVista()
+    preCarregar(ci + 1)
+    render()
+  }
+
+  const proximoCliente = () => {
+    if (ci >= clientes.length - 1) {
+      aviso = 'Esse é o último cliente da lista.'
+      render()
+      return
+    }
+    const f = faltando(ci)
+    if (f.length && !marcaDe(ci) && !pularConfirmado) {
+      pularConfirmado = true
+      aviso = `Ainda ${f.length === 1 ? 'falta 1 prévia' : `faltam ${f.length} prévias`} deste cliente. Aperte ↓ de novo para pular mesmo assim.`
+      render()
+      return
+    }
+    ir(ci + 1, 0)
+  }
+
+  const marcar = async (tipo: 'ok' | 'erro') => {
+    if (ocupado) return
+    const c = clientes[ci]
+    if (tipo === 'ok') {
+      const f = faltando(ci)
+      if (f.length) {
+        fi = f[0]
+        marcarVista()
+        aviso = `${f.length === 1 ? 'Falta 1 prévia' : `Faltam ${f.length} prévias`} para conferir. Abri a primeira que falta.`
+        render()
+        return
+      }
+    }
+    const anterior = marcas.get(ci)
+    const meuCi = ci
+    marcas.set(meuCi, tipo)
+    ocupado = true
+    try {
+      await o.marcar(c.orderKeys, tipo === 'ok' ? CONF_COR_CORRETO : CONF_COR_ERRO)
+    } catch {
+      if (anterior) marcas.set(meuCi, anterior)
+      else marcas.delete(meuCi)
+      ocupado = false
+      aviso = 'Não consegui salvar a etiqueta. Tente de novo.'
+      render()
+      return
+    }
+    ocupado = false
+    if (meuCi !== ci) return
+    if (ci >= clientes.length - 1) {
+      aviso = 'Fim da lista.'
+      render()
+      return
+    }
+    ir(ci + 1, 0)
+  }
+
+  const fechar = () => {
+    window.removeEventListener('keydown', onKey, true)
+    overlay.remove()
+  }
+
+  function onKey(e: KeyboardEvent) {
+    // Diálogo da planilha aberto por cima: deixa ele tratar a tecla.
+    if (document.querySelector('.modal-overlay')) return
+    e.stopPropagation()
+    const n = clientes[ci].fotos.length
+    switch (e.key) {
+      case 'ArrowDown': proximoCliente(); break
+      case 'ArrowUp': if (ci > 0) ir(ci - 1, 0); break
+      case 'ArrowRight':
+        if (fi < n - 1) ir(ci, fi + 1)
+        else { aviso = 'Essa é a última prévia deste cliente.'; render() }
+        break
+      case 'ArrowLeft': if (fi > 0) ir(ci, fi - 1); break
+      case 'Enter': void marcar('ok'); break
+      case 'e': case 'E': void marcar('erro'); break
+      case 'Escape': fechar(); break
+      default: return
+    }
+    e.preventDefault()
+  }
+  window.addEventListener('keydown', onKey, true)
+
+  function render() {
+    const c = clientes[ci]
+    const f = c.fotos[fi]
+    const peca = c.pecas[f.peca]
+    const marca = marcaDe(ci)
+    const total = c.fotos.length
+    const vistasCliente = c.fotos.filter((x) => vistas.has(x.chave)).length
+    const falta = total - vistasCliente
+    const feitos = clientes.reduce((s, _, i) => s + (marcaDe(i) === 'ok' ? 1 : 0), 0)
+    const erros = clientes.reduce((s, _, i) => s + (marcaDe(i) === 'erro' ? 1 : 0), 0)
+
+    overlay.replaceChildren()
+
+    // Barra de cima
+    const topo = el('div', 'conf-topo')
+    const esq = el('div', 'conf-topo-esq')
+    esq.appendChild(el('span', 'conf-topo-titulo', 'Conferência de embalagem'))
+    const dica = el('span', 'conf-dica')
+    dica.innerHTML =
+      '<kbd>↑</kbd> <kbd>↓</kbd> cliente · <kbd>←</kbd> <kbd>→</kbd> prévias · <kbd>Enter</kbd> concluído · <kbd>E</kbd> erro · <kbd>Esc</kbd> sair'
+    esq.appendChild(dica)
+    const dir = el('div', 'conf-topo-dir')
+    const pos = el('span')
+    pos.innerHTML = `Cliente <b>${ci + 1}</b> de ${clientes.length}`
+    dir.appendChild(pos)
+    dir.appendChild(el('span', 'conf-ok-txt', `${feitos} certos`))
+    dir.appendChild(el('span', 'conf-erro-txt', `${erros} com erro`))
+    const sair = el('button', 'conf-sair', 'Fechar')
+    sair.type = 'button'
+    sair.addEventListener('click', fechar)
+    dir.appendChild(sair)
+    topo.append(esq, dir)
+
+    // Corpo
+    const corpo = el('div', 'conf-corpo')
+
+    const previa = el('div', 'conf-previa')
+    const rotulos = el('div', 'conf-previa-rotulos')
+    rotulos.appendChild(el('span', 'conf-previa-peca', peca.titulo))
+    const ladoTxt = f.ladosNaPeca > 1 ? `Prévia ${f.lado + 1} de ${f.ladosNaPeca} desta peça` : ''
+    if (ladoTxt) rotulos.appendChild(el('span', 'conf-previa-lado', ladoTxt))
+    previa.appendChild(rotulos)
+    if (peca.modelo) previa.appendChild(el('span', 'conf-previa-modelo', peca.modelo))
+    if (f.src) {
+      const img = el('img', 'conf-previa-img')
+      img.src = f.src
+      img.alt = `Prévia de ${peca.titulo}`
+      img.draggable = false
+      previa.appendChild(img)
+    } else {
+      previa.appendChild(el('div', 'conf-previa-vazia', 'Sem prévia nesta peça'))
+    }
+    const ant = el('button', 'conf-seta conf-seta-esq', '‹')
+    ant.type = 'button'
+    ant.setAttribute('aria-label', 'Prévia anterior')
+    ant.disabled = fi === 0
+    ant.addEventListener('click', () => { if (fi > 0) ir(ci, fi - 1) })
+    const prox = el('button', 'conf-seta conf-seta-dir', '›')
+    prox.type = 'button'
+    prox.setAttribute('aria-label', 'Próxima prévia')
+    prox.disabled = fi >= total - 1
+    prox.addEventListener('click', () => { if (fi < total - 1) ir(ci, fi + 1) })
+    previa.append(ant, prox)
+
+    const painel = el('div', 'conf-painel')
+
+    const cab = el('div', 'conf-cab')
+    const nomeBox = el('div', 'conf-nome')
+    if (marca === 'ok') nomeBox.style.background = CONF_COR_CORRETO
+    if (marca === 'erro') nomeBox.style.background = CONF_COR_ERRO
+    nomeBox.appendChild(el('h1', '', c.nome))
+    cab.appendChild(nomeBox)
+    if (marca) cab.appendChild(el('span', marca === 'ok' ? 'conf-marca-ok' : 'conf-marca-erro', marca === 'ok' ? 'Marcado como correto' : 'Marcado com erro'))
+    const idBox = el('div', 'conf-pedido')
+    idBox.appendChild(el('span', 'conf-pedido-rotulo', 'Pedido'))
+    idBox.appendChild(el('span', 'conf-pedido-id', c.id))
+    cab.appendChild(idBox)
+    if (c.usuario && c.usuario !== c.nome) cab.appendChild(el('span', 'conf-usuario', c.usuario))
+
+    const resumo = el('div', 'conf-resumo')
+    for (const it of c.itens) resumo.appendChild(el('span', 'conf-resumo-item', `${it.qtd}× ${it.nome}`))
+    resumo.appendChild(el('span', 'conf-resumo-fotos', `${plural(total, 'prévia', 'prévias')} para achar`))
+
+    const lista = el('div', 'conf-pecas')
+    c.pecas.forEach((p, pi) => {
+      const completa = p.fotos.every((k) => vistas.has(c.fotos[k].chave))
+      const linha = el('div', 'conf-peca')
+      if (pi === f.peca) linha.classList.add('is-atual')
+      if (completa) linha.classList.add('is-completa')
+      const nomePeca = c.pecas.length > 1 ? `Peça ${pi + 1}` : 'Peça'
+      const tit = el('span', 'conf-peca-titulo', nomePeca)
+      tit.title = p.titulo + (p.modelo ? ` · ${p.modelo}` : '')
+      linha.appendChild(tit)
+      p.fotos.forEach((k, lado) => {
+        const ft = c.fotos[k]
+        const b = el('button', 'conf-chip')
+        b.type = 'button'
+        const visto = vistas.has(ft.chave)
+        if (k === fi) b.classList.add('is-atual')
+        else if (visto) b.classList.add('is-vista')
+        const rot = ft.src ? (p.fotos.length > 1 ? `Prévia ${lado + 1}` : 'Prévia') : 'Sem prévia'
+        b.textContent = (visto && k !== fi ? '✓ ' : '') + rot
+        b.addEventListener('click', () => ir(ci, k))
+        linha.appendChild(b)
+      })
+      lista.appendChild(linha)
+    })
+
+    const prog = el('div', 'conf-prog')
+    const progTxt = el('div', 'conf-prog-txt')
+    progTxt.appendChild(el('span', '', `${vistasCliente} de ${total} conferidas`))
+    progTxt.appendChild(el('span', falta ? 'conf-falta' : 'conf-tudo', falta ? `Faltam ${falta}` : 'Tudo conferido'))
+    const barra = el('div', 'conf-barra')
+    const enchido = el('div', 'conf-barra-cheia')
+    enchido.style.width = `${Math.round((vistasCliente / total) * 100)}%`
+    barra.appendChild(enchido)
+    prog.append(progTxt, barra)
+
+    painel.append(cab, resumo, lista, prog)
+    if (aviso) painel.appendChild(el('div', 'conf-aviso', aviso))
+
+    const botoes = el('div', 'conf-botoes')
+    const ok = el('button', 'conf-btn-ok')
+    ok.type = 'button'
+    if (falta) {
+      ok.classList.add('is-bloqueado')
+      ok.textContent = `Faltam ${plural(falta, 'prévia', 'prévias')}`
+    } else {
+      ok.textContent = 'Concluído ✓'
+    }
+    ok.disabled = ocupado
+    ok.addEventListener('click', () => void marcar('ok'))
+    const erro = el('button', 'conf-btn-erro', 'Erro')
+    erro.type = 'button'
+    erro.disabled = ocupado
+    erro.addEventListener('click', () => void marcar('erro'))
+    botoes.append(ok, erro)
+    painel.appendChild(botoes)
+
+    corpo.append(previa, painel)
+    overlay.append(topo, corpo)
+  }
+
+  marcarVista()
+  preCarregar(ci + 1)
+  render()
+}
