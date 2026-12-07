@@ -5303,7 +5303,10 @@ table.sheet tbody tr.row-grupo-fim th {
 .conf-sair { height: 36px; padding: 0 14px; border: 1px solid #d4d4d8; border-radius: 8px; background: #fff; font-size: 14px; font-weight: 600; color: #18181b; }
 .conf-corpo { flex: 1; min-height: 0; display: flex; gap: 12px; }
 .conf-previa { flex: 0 0 78%; min-width: 0; position: relative; background: #e4e4e7; border-radius: 14px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-.conf-previa-img { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; user-select: none; }
+.conf-zoom { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.conf-previa-img { max-width: 100%; max-height: 100%; transform-origin: center center; transition: transform 70ms ease-out; user-select: none; -webkit-user-drag: none; background: #fff; }
+.conf-previa-img:active { transition: none; }
+.conf-zoom-badge { position: absolute; left: 14px; bottom: 12px; z-index: 1; background: rgba(24,24,27,.75); color: #fff; border-radius: 6px; padding: 4px 8px; font-size: 12px; font-weight: 700; pointer-events: none; }
 .conf-previa-vazia { font-size: 28px; font-weight: 800; color: #b45309; background: #fef3c7; border: 2px dashed #d97706; border-radius: 14px; padding: 28px 36px; }
 .conf-previa-rotulos { position: absolute; top: 14px; left: 14px; right: 200px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; z-index: 1; pointer-events: none; }
 .conf-previa-peca { background: #18181b; color: #fff; border-radius: 8px; padding: 8px 14px; font-size: 22px; font-weight: 800; }

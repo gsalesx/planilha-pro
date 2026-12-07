@@ -11,6 +11,7 @@
  * Os clientes saem das linhas visíveis da planilha (respeita data, filtros e ordem),
  * agrupadas pelo ID do pedido (linha principal + unidades filhas).
  */
+import { instalarGestos } from './gestos'
 import type { CellImage, SheetData } from './types'
 
 export const CONF_COR_CORRETO = '#86efac'
@@ -160,6 +161,54 @@ export function openConferencia(o: ConferenciaOptions): void {
   let fi = Math.min(inicioFoto, clientes[inicio].fotos.length - 1)
   let aviso = ''
   let ocupado = false
+
+  // Zoom da prévia, igual ao da prévia antiga: abre no máximo, rodinha/pinça dá zoom,
+  // arrastar move, duplo clique alterna. Volta ao máximo a cada prévia nova.
+  const ZOOM_MIN = 0.4
+  const ZOOM_MAX = 2
+  let zScale = ZOOM_MAX
+  let zTx = 0
+  let zTy = 0
+  let zImg: HTMLImageElement | null = null
+  let zArea: HTMLElement | null = null
+  let zBadge: HTMLElement | null = null
+  let desligarGestos: (() => void) | null = null
+
+  const aplicarZoom = () => {
+    if (!zImg || !zArea) return
+    const baseW = zImg.clientWidth
+    const baseH = zImg.clientHeight
+    if (baseW > 0 && baseH > 0) {
+      const sobraX = Math.max(0, (zScale * baseW - zArea.clientWidth) / 2)
+      const sobraY = Math.max(0, (zScale * baseH - zArea.clientHeight) / 2)
+      zTx = Math.max(-sobraX, Math.min(sobraX, zTx))
+      zTy = Math.max(-sobraY, Math.min(sobraY, zTy))
+    }
+    zImg.style.transform = `translate(${zTx}px, ${zTy}px) scale(${zScale})`
+    zArea.style.cursor = zScale > 1.001 ? 'grab' : 'zoom-in'
+    if (zBadge) zBadge.textContent = `${Math.round(zScale * 100)}%`
+  }
+
+  const zoomNoPonto = (cx: number, cy: number, fator: number) => {
+    if (!zImg) return
+    const rect = zImg.getBoundingClientRect()
+    const px = cx - (rect.left + rect.width / 2)
+    const py = cy - (rect.top + rect.height / 2)
+    const novo = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, zScale * fator))
+    if (novo === zScale) return
+    const razao = novo / zScale
+    zTx = px - (px - zTx) * razao
+    zTy = py - (py - zTy) * razao
+    zScale = novo
+    if (zScale <= 1.001) { zScale = 1; zTx = 0; zTy = 0 }
+    aplicarZoom()
+  }
+
+  const zoomNoCentro = (fator: number) => {
+    if (!zArea) return
+    const r = zArea.getBoundingClientRect()
+    zoomNoPonto(r.left + r.width / 2, r.top + r.height / 2, fator)
+  }
   const vistas = new Set<string>()
   /** marcação feita nesta conferência (antes do servidor responder) */
   const marcas = new Map<number, 'ok' | 'erro'>()
@@ -199,6 +248,9 @@ export function openConferencia(o: ConferenciaOptions): void {
     ci = novoCi
     fi = novoFi
     aviso = ''
+    zScale = ZOOM_MAX
+    zTx = 0
+    zTy = 0
     marcarVista()
     preCarregar(ci + 1)
     render()
@@ -252,6 +304,7 @@ export function openConferencia(o: ConferenciaOptions): void {
 
   const fechar = () => {
     window.removeEventListener('keydown', onKey, true)
+    desligarGestos?.()
     overlay.remove()
   }
 
@@ -271,6 +324,9 @@ export function openConferencia(o: ConferenciaOptions): void {
       case 'Enter': void marcar('ok'); break
       case 'e': case 'E': void marcar('erro'); break
       case 'Escape': fechar(); break
+      case '+': case '=': zoomNoCentro(1.25); break
+      case '-': case '_': zoomNoCentro(1 / 1.25); break
+      case '0': zScale = 1; zTx = 0; zTy = 0; aplicarZoom(); break
       default: return
     }
     e.preventDefault()
@@ -296,7 +352,7 @@ export function openConferencia(o: ConferenciaOptions): void {
     esq.appendChild(el('span', 'conf-topo-titulo', 'Prévia do pedido'))
     const dica = el('span', 'conf-dica')
     dica.innerHTML =
-      '<kbd>↑</kbd> <kbd>↓</kbd> cliente · <kbd>←</kbd> <kbd>→</kbd> prévias · <kbd>Enter</kbd> concluído · <kbd>E</kbd> erro · <kbd>Esc</kbd> sair'
+      '<kbd>↑</kbd> <kbd>↓</kbd> cliente · <kbd>←</kbd> <kbd>→</kbd> prévias · <kbd>Enter</kbd> concluído · <kbd>E</kbd> erro · rodinha: zoom · arrastar: mover · <kbd>Esc</kbd> sair'
     esq.appendChild(dica)
     const dir = el('div', 'conf-topo-dir')
     const pos = el('span')
@@ -320,12 +376,49 @@ export function openConferencia(o: ConferenciaOptions): void {
     if (ladoTxt) rotulos.appendChild(el('span', 'conf-previa-lado', ladoTxt))
     previa.appendChild(rotulos)
     if (peca.modelo) previa.appendChild(el('span', 'conf-previa-modelo', peca.modelo))
+    desligarGestos?.()
+    desligarGestos = null
+    zImg = null
+    zArea = null
+    zBadge = null
     if (f.src) {
+      const area = el('div', 'conf-zoom')
       const img = el('img', 'conf-previa-img')
       img.src = f.src
       img.alt = `Prévia de ${peca.titulo}`
       img.draggable = false
-      previa.appendChild(img)
+      img.addEventListener('load', aplicarZoom)
+      area.appendChild(img)
+      previa.appendChild(area)
+      const badge = el('span', 'conf-zoom-badge')
+      previa.appendChild(badge)
+      zImg = img
+      zArea = area
+      zBadge = badge
+      area.addEventListener('wheel', (ev) => {
+        ev.preventDefault()
+        zoomNoPonto(ev.clientX, ev.clientY, ev.deltaY < 0 ? 1.18 : 1 / 1.18)
+      }, { passive: false })
+      area.addEventListener('dblclick', (ev) => {
+        ev.preventDefault()
+        if (zScale > 1.01) { zScale = 1; zTx = 0; zTy = 0; aplicarZoom() }
+        else zoomNoPonto(ev.clientX, ev.clientY, 2.4)
+      })
+      desligarGestos = instalarGestos(area, {
+        inicio: () => { area.style.cursor = zScale > 1.001 ? 'grabbing' : 'zoom-in' },
+        arrastar: (dx, dy) => {
+          if (zScale <= 1.001) return
+          zTx += dx
+          zTy += dy
+          aplicarZoom()
+        },
+        pinca: (g) => {
+          zTx += g.dx
+          zTy += g.dy
+          zoomNoPonto(g.cx, g.cy, g.escala)
+        },
+        fim: () => aplicarZoom(),
+      })
     } else {
       previa.appendChild(el('div', 'conf-previa-vazia', 'Sem prévia nesta peça'))
     }
@@ -418,6 +511,7 @@ export function openConferencia(o: ConferenciaOptions): void {
 
     corpo.append(previa, painel)
     overlay.append(topo, corpo)
+    aplicarZoom()
   }
 
   marcarVista()
