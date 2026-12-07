@@ -233,6 +233,18 @@ export function ehAutomaticaDaShopee(conversationId: string, tipo: string, quand
   return ultima > 0 && quandoMs >= ultima && quandoMs - ultima <= JANELA_AUTOMATICA_MS
 }
 
+/**
+ * Cartões que a Shopee solta sozinha em nome da loja, sem ninguém da loja escrever.
+ * Conferido em produção (04/12/2026): o comprador pergunta da entrega e no mesmo minuto
+ * chega um `logistics_card` da loja. Contar isso como resposta tirava a conversa de
+ * "Aguardando" e a pergunta ficava sem resposta. Esses cartões não mudam quem falou por último.
+ */
+const CARTOES_AUTOMATICOS_DA_LOJA = new Set(['logistics_card'])
+
+export function ehCartaoAutomaticoDaLoja(tipo: string, doComprador: boolean): boolean {
+  return !doComprador && CARTOES_AUTOMATICOS_DA_LOJA.has(tipo)
+}
+
 export type ResultadoConversa = 'nova' | 'mudou' | 'igual' | 'ignorada'
 
 /**
@@ -253,11 +265,20 @@ export function gravarConversaDaLista(row: Record<string, unknown>): ResultadoCo
   const latestType = texto(row.latest_message_type).trim()
   const latestText = textoDaMensagem(latestType, row.latest_message_content).slice(0, 300)
   const lastAt = carimboParaMs(row.last_message_timestamp)
-  const latestFromBuyer =
-    toId > 0 && Number(row.latest_message_from_id) === toId && !ehAutomaticaDaShopee(id, latestType, lastAt) ? 1 : 0
+  const latestDoComprador = toId > 0 && Number(row.latest_message_from_id) === toId
   const agora = nowMs()
 
   const atual = lerConversa(id)
+  const cartaoAutomatico = ehCartaoAutomaticoDaLoja(latestType, latestDoComprador)
+  const latestFromBuyer =
+    cartaoAutomatico && atual
+      ? atual.latest_from_buyer
+      : latestDoComprador && !ehAutomaticaDaShopee(id, latestType, lastAt)
+        ? 1
+        : 0
+  // Conversa marcada como resolvida continua resolvida quando só chega um cartão automático.
+  const seguirResolvida = cartaoAutomatico && !!atual && atual.resolvida_message_id !== '' &&
+    atual.resolvida_message_id === atual.latest_message_id
   const faltaMensagem = latestId !== '' && !selMensagemExiste.get(latestId)
 
   if (!atual) {
@@ -303,6 +324,7 @@ export function gravarConversaDaLista(row: Record<string, unknown>): ResultadoCo
        to_id = ?, to_name = ?, to_avatar = ?, unread_count = ?, pinned = ?, last_read_message_id = ?,
        latest_message_id = ?, latest_message_type = ?, latest_message_text = ?, latest_from_buyer = ?,
        last_message_at = ?,
+       resolvida_message_id = CASE WHEN ? THEN ? ELSE resolvida_message_id END,
        precisa_sincronizar = CASE WHEN ? THEN 1 ELSE precisa_sincronizar END,
        sincronizar_apos = CASE WHEN ? AND precisa_sincronizar = 0 THEN ? ELSE sincronizar_apos END,
        updated_at = ?
@@ -319,6 +341,8 @@ export function gravarConversaDaLista(row: Record<string, unknown>): ResultadoCo
     latestText,
     latestFromBuyer,
     Math.max(lastAt, atual.last_message_at),
+    seguirResolvida ? 1 : 0,
+    latestId,
     precisaBaixar ? 1 : 0,
     precisaBaixar ? 1 : 0,
     agora,
@@ -571,12 +595,21 @@ export function aplicarMensagemNaConversa(
     }
     return
   }
+  const cartaoAutomatico = ehCartaoAutomaticoDaLoja(msg.tipo, msg.fromBuyer)
+  const fromBuyer = cartaoAutomatico
+    ? atual.latest_from_buyer
+    : msg.fromBuyer && !ehAutomaticaDaShopee(msg.conversationId, msg.tipo, msg.createdAt)
+      ? 1
+      : 0
+  const seguirResolvida =
+    cartaoAutomatico && atual.resolvida_message_id !== '' && atual.resolvida_message_id === atual.latest_message_id
   db.prepare(
     `UPDATE shopee_chat_conversas SET
        to_id = CASE WHEN ? > 0 THEN ? ELSE to_id END,
        to_name = CASE WHEN ? != '' THEN ? ELSE to_name END,
        unread_count = unread_count + ?,
        latest_message_id = ?, latest_message_type = ?, latest_message_text = ?, latest_from_buyer = ?,
+       resolvida_message_id = CASE WHEN ? THEN ? ELSE resolvida_message_id END,
        last_message_at = MAX(last_message_at, ?), updated_at = ?
      WHERE conversation_id = ?`,
   ).run(
@@ -588,7 +621,9 @@ export function aplicarMensagemNaConversa(
     msg.id,
     msg.tipo,
     previa,
-    msg.fromBuyer && !ehAutomaticaDaShopee(msg.conversationId, msg.tipo, msg.createdAt) ? 1 : 0,
+    fromBuyer,
+    seguirResolvida ? 1 : 0,
+    msg.id,
     msg.createdAt,
     agora,
     msg.conversationId,
