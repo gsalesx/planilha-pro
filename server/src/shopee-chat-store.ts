@@ -725,14 +725,24 @@ export interface PedidoDoComprador {
   atualizadoEm: number
 }
 
+/**
+ * Todas as peças dos pedidos do comprador, uma linha por peça. Um pedido com várias
+ * peças vira uma linha-mãe (parent_key nulo) e linhas-filhas; antes só a mãe vinha, e o
+ * atendimento e a rotina achavam que o pedido tinha uma peça só. As peças de um mesmo
+ * pedido ficam juntas, na ordem da planilha.
+ */
 export function pedidosDoComprador(username: string): PedidoDoComprador[] {
   const nome = username.trim().toLowerCase()
   if (!nome) return []
   const rows = db
     .prepare(
-      `SELECT order_key, id, row_json, sheet_date, product_image_url, updated_at FROM orders
-       WHERE workbook_id = ? AND parent_key IS NULL AND LOWER(TRIM(json_extract(row_json, ?))) = ?
-       ORDER BY updated_at DESC LIMIT 40`,
+      `SELECT order_key, id, row_json, sheet_date, product_image_url, updated_at FROM (
+         SELECT order_key, id, row_json, sheet_date, product_image_url, updated_at, position,
+                MAX(updated_at) OVER (PARTITION BY id) AS pedido_atualizado
+         FROM orders
+         WHERE workbook_id = ? AND LOWER(TRIM(json_extract(row_json, ?))) = ?
+       )
+       ORDER BY pedido_atualizado DESC, id, position, order_key LIMIT 80`,
     )
     .all(SHOPEE_WORKBOOK_ID, `$[${MP_COL_USERNAME}]`, nome) as Array<{
     order_key: string

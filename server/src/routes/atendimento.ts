@@ -281,8 +281,10 @@ router.get('/atendimento/conversas/:id', requireAuth, (req, res) => {
     return
   }
   const pedidos = pedidosDoComprador(conv.to_name)
-  const emCancelamento = pedidos.filter((p) => p.statusShopee === 'IN_CANCEL').length
-  res.json({ ok: true, conversa: conversaParaTela(conv, pedidos.length, emCancelamento), pedidos })
+  // `pedidos` traz uma linha por peça; a contagem da conversa é por pedido.
+  const numeros = new Set(pedidos.map((p) => p.orderId))
+  const emCancelamento = new Set(pedidos.filter((p) => p.statusShopee === 'IN_CANCEL').map((p) => p.orderId)).size
+  res.json({ ok: true, conversa: conversaParaTela(conv, numeros.size, emCancelamento), pedidos })
 })
 
 /** GET /api/atendimento/conversas/:id/mensagens?antesId= — do banco, em ordem de leitura. */

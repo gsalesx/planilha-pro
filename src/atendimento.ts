@@ -896,14 +896,17 @@ function renderCabecalho(): void {
   const c = estado.aberta
   el.chatAvatar.innerHTML = c ? htmlAvatar(c) : ''
   el.chatNome.textContent = c?.nome || 'Comprador'
+  // `estado.pedidos` tem uma linha por peça; o cabeçalho conta pedidos e, se houver mais, peças.
   const n = estado.pedidos.length
+  const nPedidos = new Set(estado.pedidos.map((p) => p.orderId)).size
+  const pecas = n > nPedidos ? `, ${n} peças` : ''
   el.chatSub.textContent = estado.carregandoAberta
     ? 'Carregando…'
     : n === 0
       ? 'Sem pedido na planilha'
-      : n === 1
-        ? '1 pedido na planilha'
-        : `${n} pedidos na planilha`
+      : nPedidos === 1
+        ? `1 pedido na planilha${pecas}`
+        : `${nPedidos} pedidos na planilha${pecas}`
   if (c?.aguardando) {
     el.acaoResolver.hidden = false
     el.acaoResolver.innerHTML = '<span class="atd-ico">✓</span><span class="atd-rotulo">Resolvida</span>'
