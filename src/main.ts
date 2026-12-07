@@ -975,7 +975,7 @@ async function sendPreviewForRow(row: number, photoCol: number, withMessage = fa
     if (withMessage) {
       setStatusText('Enviando aviso de prazo...')
       await sendMarketplaceTextToBuyer(channel, { username: buyerUsername, text: PREVIEW_DEADLINE_MESSAGE })
-      setStatusText('Prévia + aviso 24h enviados')
+      setStatusText('Prévia + aviso 4h enviados')
     }
   } catch (error) {
     handleApiError(error, 'Falha ao enviar prévia')
@@ -1005,7 +1005,7 @@ function handlePreviewRequest(row: number, col: number, withMessage = false) {
     return
   }
   openPreviewPickerDialog({
-    title: withMessage ? 'Enviar prévia + aviso 24h' : 'Enviar prévia',
+    title: withMessage ? 'Enviar prévia + aviso 4h' : 'Enviar prévia',
     items: photoCols.map((photoCol) => {
       const img = sheet.images[`${row}:${photoCol}`]!
       const header = String(sheet.headers[photoCol] ?? '').trim() || `Coluna ${photoCol + 1}`

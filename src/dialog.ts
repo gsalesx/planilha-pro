@@ -451,7 +451,7 @@ export function openPreviewPickerDialog(opts: {
    * envio já fecha o modal), usado pelo fluxo simples do grid (1 linha, N colunas).
    */
   onMarkAsPreview?: () => Promise<void>
-  /** Segundo botão do rodapé: marca como prévia E manda o aviso de prazo (24h) no chat.
+  /** Segundo botão do rodapé: marca como prévia E manda o aviso de prazo (4 horas úteis) no chat.
    *  Só aparece junto com `onMarkAsPreview` — às vezes a equipe manda só a prévia. */
   onMarkAsPreviewWithMessage?: () => Promise<void>
 }): void {
@@ -548,8 +548,8 @@ export function openPreviewPickerDialog(opts: {
     addMarcarBtn('Marcar como prévia', 'Envie ao menos 1 prévia antes de marcar o pedido', opts.onMarkAsPreview)
     if (opts.onMarkAsPreviewWithMessage) {
       addMarcarBtn(
-        'Marcar como prévia + aviso 24h',
-        'Marca como prévia e manda no chat o aviso do prazo de 24h para aprovação',
+        'Marcar como prévia + aviso 4h',
+        'Marca como prévia e manda no chat o aviso do prazo de 4 horas úteis para aprovação',
         opts.onMarkAsPreviewWithMessage,
       )
     }

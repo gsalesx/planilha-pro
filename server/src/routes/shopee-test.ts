@@ -726,7 +726,7 @@ router.post('/shopee/messages/send-preview', requireAuth, async (req, res) => {
 
 /**
  * POST /api/shopee/messages/send-text-to-buyer — texto pro comprador pelo username
- * (chat já vinculado). Usado pelo "Marcar como prévia + aviso 24h": a planilha não
+ * (chat já vinculado). Usado pelo "Marcar como prévia + aviso 4h": a planilha não
  * tem toId/conversationId à mão no fluxo da grade, só o username da coluna E.
  */
 router.post('/shopee/messages/send-text-to-buyer', requireAuth, async (req, res) => {
