@@ -161,7 +161,7 @@ function buildShell() {
       <div class="etiqueta-bar" role="toolbar" aria-label="Etiquetas">
         <span id="selection-count" style="font-size:12px;color:#475569;font-weight:600;">1 linha selecionada</span>
         <button type="button" class="pending-mutations-btn" id="pending-mutations-btn" hidden>Pendências: 0</button>
-        <button type="button" class="btn btn-primary conferencia-btn" id="conferencia-btn" title="Conferir pedido por pedido com a prévia grande (setas do teclado). Começa no pedido selecionado.">📦 Conferência</button>
+        <button type="button" class="btn conferencia-btn" id="conferencia-btn" title="Conferir pedido por pedido com a prévia grande (setas do teclado). Começa no pedido selecionado.">📦 Conferência</button>
         <span style="margin-right:auto"></span>
         <div class="zoom-controls" role="group" aria-label="Zoom da planilha">
           <button type="button" class="zoom-btn" id="zoom-out" title="Diminuir zoom" aria-label="Diminuir zoom">−</button>

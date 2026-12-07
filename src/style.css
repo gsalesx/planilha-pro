@@ -5353,4 +5353,18 @@ table.sheet tbody tr.row-grupo-fim th {
   .conf-painel { flex: 0 0 auto; max-height: 45%; }
   .conf-dica { display: none; }
 }
-.etiqueta-bar .conferencia-btn { height: 30px; padding: 0 12px; font-size: 13px; white-space: nowrap; }
+.etiqueta-bar .conferencia-btn,
+.etiqueta-bar .conferencia-btn:hover {
+  height: 34px;
+  padding: 0 16px;
+  background: #16a34a;
+  border: 1px solid #15803d;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(0,0,0,.18);
+  cursor: pointer;
+}
+.etiqueta-bar .conferencia-btn:hover { background: #15803d; }
