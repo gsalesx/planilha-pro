@@ -45,7 +45,7 @@ import {
 } from './grid'
 import { showLoginScreen } from './login'
 import { formatHitRef, highlightMatch, searchWorkbook, type SearchHit } from './search'
-import { STATUS_COLUMN_INDEX, PREVIEW_SENT_STATUS, PREVIEW_DEADLINE_MESSAGE } from './status'
+import { STATUS_COLUMN_INDEX, PREVIEW_SENT_STATUS } from './status'
 import type { CellValue, SheetData, WorkbookData } from './types'
 import { showWorkbooksList } from './workbooks-list'
 import {
@@ -974,8 +974,8 @@ async function sendPreviewForRow(row: number, photoCol: number, withMessage = fa
     })
     if (withMessage) {
       setStatusText('Enviando aviso de prazo...')
-      await sendMarketplaceTextToBuyer(channel, { username: buyerUsername, text: PREVIEW_DEADLINE_MESSAGE })
-      setStatusText('Prévia + aviso 4h enviados')
+      await sendMarketplaceTextToBuyer(channel, { username: buyerUsername, aviso: 'prazo_previa' })
+      setStatusText('Prévia + aviso de prazo enviados')
     }
   } catch (error) {
     handleApiError(error, 'Falha ao enviar prévia')
@@ -1005,7 +1005,7 @@ function handlePreviewRequest(row: number, col: number, withMessage = false) {
     return
   }
   openPreviewPickerDialog({
-    title: withMessage ? 'Enviar prévia + aviso 4h' : 'Enviar prévia',
+    title: withMessage ? 'Enviar prévia + aviso de prazo' : 'Enviar prévia',
     items: photoCols.map((photoCol) => {
       const img = sheet.images[`${row}:${photoCol}`]!
       const header = String(sheet.headers[photoCol] ?? '').trim() || `Coluna ${photoCol + 1}`

@@ -29,7 +29,7 @@ import {
 } from './api'
 import { openConfirmDialog, openPreviewPickerDialog } from './dialog'
 import { isPedidoEmCancelamento } from './marketplace'
-import { PREVIEW_DEADLINE_MESSAGE, PREVIEW_SENT_STATUS, STATUS_COLUMN_INDEX } from './status'
+import { PREVIEW_SENT_STATUS, STATUS_COLUMN_INDEX } from './status'
 import { openImageLightbox } from './lightbox'
 import { abrirPickerEditor, abrirPickerFila, type ItemFila } from './picker-editor'
 import { labelDoMolde } from './render-molde-client'
@@ -1134,7 +1134,7 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
             await marcarComoPrevia()
             await sendMarketplaceTextToBuyer(channel, {
               username: order.buyerUsername,
-              text: PREVIEW_DEADLINE_MESSAGE,
+              aviso: 'prazo_previa',
             })
           },
         })

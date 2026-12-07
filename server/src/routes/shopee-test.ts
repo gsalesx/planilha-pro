@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from 'express'
 
 import { requireAuth } from '../auth.js'
+import { textoParaComprador } from '../aviso-prazo-previa.js'
 import { currentShopeeAccount, isSandboxShopeeAccount } from '../shopee-account.js'
 import { env } from '../env.js'
 import {
@@ -726,7 +727,7 @@ router.post('/shopee/messages/send-preview', requireAuth, async (req, res) => {
 
 /**
  * POST /api/shopee/messages/send-text-to-buyer — texto pro comprador pelo username
- * (chat já vinculado). Usado pelo "Marcar como prévia + aviso 4h": a planilha não
+ * (chat já vinculado). Usado pelo "Marcar como prévia + aviso de prazo": a planilha não
  * tem toId/conversationId à mão no fluxo da grade, só o username da coluna E.
  */
 router.post('/shopee/messages/send-text-to-buyer', requireAuth, async (req, res) => {
@@ -735,7 +736,7 @@ router.post('/shopee/messages/send-text-to-buyer', requireAuth, async (req, res)
     return
   }
   const username = typeof req.body?.username === 'string' ? req.body.username.trim() : ''
-  const text = typeof req.body?.text === 'string' ? req.body.text : ''
+  const text = textoParaComprador(req.body)
   if (!username || !text.trim()) {
     res.status(400).json({ error: 'username e text obrigatórios' })
     return

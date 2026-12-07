@@ -110,7 +110,7 @@ export interface GridCallbacks {
   onImageDelete?(rowIndex: number, colIndex: number): void
   onCommentRequest?(rowIndex: number, colIndex: number): void
   onChatRequest?(rowIndex: number, colIndex: number): void
-  /** `withMessage` = também manda o aviso de prazo de 4 horas úteis no chat depois da prévia. */
+  /** `withMessage` = também manda o aviso de prazo no chat depois da prévia. */
   onPreviewRequest?(rowIndex: number, colIndex: number, withMessage?: boolean): void
   onPrintLabelRequest?(rowIndex: number, colIndex: number): void
   onViewStateChange?(): void

@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs'
 import { Router, type Request, type Response } from 'express'
 
 import { requireAuth } from '../auth.js'
+import { textoParaComprador } from '../aviso-prazo-previa.js'
 import { db } from '../db.js'
 import { env } from '../env.js'
 import {
@@ -176,7 +177,7 @@ router.post('/tiktok/messages/send-text-to-buyer', requireAuth, async (req, res)
     return
   }
   const username = typeof req.body?.username === 'string' ? req.body.username.trim() : ''
-  const text = typeof req.body?.text === 'string' ? req.body.text : ''
+  const text = textoParaComprador(req.body)
   if (!username || !text.trim()) {
     res.status(400).json({ error: 'username e text obrigatórios' })
     return

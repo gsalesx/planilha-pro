@@ -564,7 +564,8 @@ export async function sendMarketplacePreview(
 /** Texto pro comprador pelo username (chat já vinculado) — ex.: aviso de prazo da prévia. */
 export async function sendMarketplaceTextToBuyer(
   channel: MarketplaceChatChannel,
-  opts: { username: string; text: string },
+  /** `aviso: 'prazo_previa'` = o servidor põe o texto do aviso de prazo da prévia. */
+  opts: { username: string; text?: string; aviso?: 'prazo_previa' },
 ): Promise<{ ok: boolean }> {
   return request(`${marketplaceApiPrefix(channel)}/messages/send-text-to-buyer`, {
     method: 'POST',
