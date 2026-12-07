@@ -20,7 +20,7 @@ import { MERCADOLIVRE_WORKBOOK_ID, SHOPEE_WORKBOOK_ID, TIKTOK_WORKBOOK_ID } from
 import { listPieces } from '../pieces.js'
 import { paginaRelatorio, resumoRelatorio } from '../relatorio-ajustes.js'
 import { carregarModelo, salvarModelo, type PacoteModelo } from '../enquadramento-modelo.js'
-import { ajustarPedido, conversaDoPedido, execucoesMontagem, miniaturaDoChat, montagensDoDia, montarComEscolha, pendentesDoDia, rascunhosParaRever, reenquadrarPedido, type AjustePedido, type EscolhaPedido } from '../montagem-ia.js'
+import { ajustarPedido, conversaDoPedido, execucoesMontagem, miniaturaDoChat, montagensDoDia, montarComEscolha, pendentesDoDia, rascunhosParaRever, reenquadrarPedido, trocarTamanho, type AjustePedido, type EscolhaPedido, type TrocaDeTamanho } from '../montagem-ia.js'
 
 const router = Router()
 
@@ -210,7 +210,17 @@ router.post('/ia/ajustar/:orderKey', requireAuth, async (req, res) => {
   }
 })
 
-/** GET /ia/relatorio?desde=&limite= — export do relatório de ajustes (só medidas) pro treino. */
+/** POST /ia/tamanho/:orderKey — o cliente pediu outro tamanho no chat: troca na pré-montagem.
+ *  Só antes da produção; com prévia já mandada marca "Editar". */
+router.post('/ia/tamanho/:orderKey', requireAuth, (req, res) => {
+  try {
+    res.json(trocarTamanho(req.params.orderKey, req.body as TrocaDeTamanho))
+  } catch (e) {
+    res.status(400).json({ error: (e as Error).message })
+  }
+})
+
+/** GET /ia/relatorio?desde=&limite=— export do relatório de ajustes (só medidas) pro treino. */
 router.get('/ia/relatorio', requireAuth, (req, res) => {
   const desde = Math.max(0, Number(req.query.desde) || 0)
   const limite = Math.min(5000, Math.max(1, Number(req.query.limite) || 1000))

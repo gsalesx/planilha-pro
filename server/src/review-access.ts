@@ -110,6 +110,8 @@ export function iaAccessBlock(method: string, path: string, role: SessionRole | 
   if (method === 'POST' && /^\/ia\/montar\/[^/]+$/.test(path)) return null
   // Ajuste pedido pelo cliente depois da prévia (troca emoji/cor/foto/formato e marca Editar).
   if (method === 'POST' && /^\/ia\/ajustar\/[^/]+$/.test(path)) return null
+  // Troca de tamanho pedida no chat, antes da produção (na pré-montagem).
+  if (method === 'POST' && /^\/ia\/tamanho\/[^/]+$/.test(path)) return null
   if (method === 'POST' && path === '/ia/modelo-enquadramento') return null
   if (method === 'POST' && /^\/ia\/reenquadrar\/[^/]+$/.test(path)) return null
   if (IA_ATENDIMENTO.some(([m, re]) => m === method && re.test(path))) return null

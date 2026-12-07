@@ -37,6 +37,7 @@ import {
 import { isMarketplaceWorkbookId, isWhatsappWorkbookId, SHOPEE_WORKBOOK_ID } from './marketplace.js'
 import { recortarRosto, removerFundo } from './picwish.js'
 import { ensurePieces, listPieces, updatePiece, type PieceWithPhotos } from './pieces.js'
+import { normalizeTamanho, type Tamanho } from './sku-rules.js'
 import { caminhoNovo, comporFoto, foto, type FonteRecorte, type Modo } from './routes/picker.js'
 import { fetchShopeeCdn } from './routes/pieces.js'
 import { fetchAllChatMessages, type ParsedChatMessage } from './shopee-api.js'
@@ -1304,4 +1305,74 @@ export async function ajustarPedido(orderKeyPedido: string, ajuste: AjustePedido
   const data = db.prepare('SELECT sheet_date FROM orders WHERE workbook_id = ? AND order_key = ?').get(wb, orderKey) as { sheet_date: string } | undefined
   registrar(l, data?.sheet_date ?? '', 'ajustado', motivo, { autor: ajuste.autor ?? 'claude', ajuste, feitas }, wb)
   return { ok: true, orderKey, ajustes: feitas, status: st.ok ? { de: st.de, para: st.para, mudou: st.mudou } : { erro: st.error } }
+}
+
+/* ===========================================================
+   Troca de tamanho pedida no chat (regra do dono, 07/12/2026): o tamanho do pedido na
+   Shopee não muda depois de pago, mas a peça é nossa. Antes da produção a rotina troca o
+   tamanho na pré-montagem e responde. Adulto ↔ infantil muda o preço: fica para a equipe.
+   =========================================================== */
+
+export interface TrocaDeTamanho {
+  /** O que o cliente pediu, curto (vai no registro e, se já tinha prévia, no motivo do Editar). */
+  motivo: string
+  autor?: string
+  /** Só as peças que mudam. `n` é 1-based, na ordem de /ia/conversa. */
+  pecas: Array<{ n: number; tamanho: string }>
+}
+
+export function trocarTamanho(orderKeyPedido: string, troca: TrocaDeTamanho): Record<string, unknown> {
+  const wb = SHOPEE_WORKBOOK_ID
+  const motivo = String(troca?.motivo ?? '').trim()
+  if (!motivo) throw new Error('motivo obrigatório (o que o cliente pediu)')
+  if (!Array.isArray(troca?.pecas) || troca.pecas.length === 0) throw new Error('troca sem peças')
+
+  const pai = db.prepare('SELECT parent_key FROM orders WHERE workbook_id = ? AND order_key = ?').get(wb, orderKeyPedido) as
+    | { parent_key: string | null }
+    | undefined
+  if (!pai) throw new Error('pedido não encontrado')
+  const orderKey = pai.parent_key || orderKeyPedido
+  const l = linhaDoPedido(orderKey, wb)
+  if (!l) throw new Error('pedido não encontrado')
+  const cells = JSON.parse(l.row_json) as string[]
+  const status = (cells[MP_COL_INTERNAL_STATUS] ?? '').trim()
+  const canal = (cells[MP_COL_MARKETPLACE_STATUS] ?? '').trim()
+  if (status !== '' && !STATUS_AJUSTAVEIS.has(status)) throw new Error(`pedido está como "${status}": tamanho só muda antes da produção`)
+  if (CANAL_CANCELADO.has(canal)) throw new Error(`pedido ${canal} na Shopee — não mexo`)
+
+  const pecas: PieceWithPhotos[] = []
+  for (const chave of chavesDoPedido(orderKey, wb)) pecas.push(...ensurePieces(wb, chave).pieces)
+  const infantil = (t: string) => / ANOS$/.test(t)
+
+  // Valida tudo antes de mexer.
+  const planos: Array<{ peca: PieceWithPhotos; n: number; tamanho: Tamanho }> = []
+  const vistas = new Set<number>()
+  for (const p of troca.pecas) {
+    const n = Number(p?.n)
+    if (!Number.isInteger(n) || n < 1 || n > pecas.length) throw new Error(`peça ${p?.n} não existe (o pedido tem ${pecas.length})`)
+    if (vistas.has(n)) throw new Error(`peça ${n} repetida na troca`)
+    vistas.add(n)
+    const tamanho = normalizeTamanho(String(p?.tamanho ?? ''))
+    if (!tamanho) throw new Error(`peça ${n}: tamanho "${p?.tamanho}" inválido (P, M, G, GG ou 2 a 12 ANOS)`)
+    const peca = pecas[n - 1]
+    if (infantil(peca.tamanho) !== infantil(tamanho)) throw new Error(`peça ${n}: ${peca.tamanho} → ${tamanho} troca adulto/infantil (muda o preço) — deixe para a equipe`)
+    planos.push({ peca, n, tamanho })
+  }
+
+  const feitas: unknown[] = []
+  for (const pl of planos) {
+    if (pl.peca.tamanho === pl.tamanho) {
+      feitas.push({ peca: pl.n, tamanho: pl.tamanho, igual: true })
+      continue
+    }
+    const nova = updatePiece(pl.peca.id, { tamanho: pl.tamanho })
+    feitas.push({ peca: pl.n, de: pl.peca.tamanho, para: pl.tamanho, molde: nova?.molde })
+  }
+
+  // Com prévia já mandada, a arte precisa ser refeita no molde novo: Editar, como no ajuste.
+  const mudou = feitas.some((f) => !(f as { igual?: boolean }).igual)
+  const st = mudou && STATUS_AJUSTAVEIS.has(status) ? mudarStatusDoAtendimento(orderKey, 'Editar', motivo, troca.autor ?? 'ia') : null
+  const data = db.prepare('SELECT sheet_date FROM orders WHERE workbook_id = ? AND order_key = ?').get(wb, orderKey) as { sheet_date: string } | undefined
+  registrar(l, data?.sheet_date ?? '', 'tamanho', motivo, { autor: troca.autor ?? 'claude', troca, feitas }, wb)
+  return { ok: true, orderKey, trocas: feitas, status: st ? (st.ok ? { de: st.de, para: st.para, mudou: st.mudou } : { erro: st.error }) : null }
 }
