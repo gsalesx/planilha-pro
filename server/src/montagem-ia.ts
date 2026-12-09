@@ -37,7 +37,7 @@ import {
 import { isMarketplaceWorkbookId, isWhatsappWorkbookId, SHOPEE_WORKBOOK_ID } from './marketplace.js'
 import { recortarRosto, removerFundo } from './picwish.js'
 import { ensurePieces, listPieces, updatePiece, type PieceWithPhotos } from './pieces.js'
-import { normalizeTamanho, type Tamanho } from './sku-rules.js'
+import { normalizeGenero, normalizeTamanho, type Genero, type Tamanho } from './sku-rules.js'
 import { caminhoNovo, comporFoto, foto, type FonteRecorte, type Modo } from './routes/picker.js'
 import { fetchShopeeCdn } from './routes/pieces.js'
 import { fetchAllChatMessages, type ParsedChatMessage } from './shopee-api.js'
@@ -1311,14 +1311,17 @@ export async function ajustarPedido(orderKeyPedido: string, ajuste: AjustePedido
    Troca de tamanho pedida no chat (regra do dono, 07/12/2026): o tamanho do pedido na
    Shopee não muda depois de pago, mas a peça é nossa. Antes da produção a rotina troca o
    tamanho na pré-montagem e responde. Adulto ↔ infantil muda o preço: fica para a equipe.
+   Desde 08/12/2026 (regra do dono: "é só mudar na pré-montagem") troca também o modelo
+   masculino ↔ feminino do short/conjunto. Camisola não tem masculino.
    =========================================================== */
 
 export interface TrocaDeTamanho {
   /** O que o cliente pediu, curto (vai no registro e, se já tinha prévia, no motivo do Editar). */
   motivo: string
   autor?: string
-  /** Só as peças que mudam. `n` é 1-based, na ordem de /ia/conversa. */
-  pecas: Array<{ n: number; tamanho: string }>
+  /** Só as peças que mudam. `n` é 1-based, na ordem de /ia/conversa. Cada peça leva
+   *  `tamanho`, `genero` (MASCULINO/FEMININO) ou os dois. */
+  pecas: Array<{ n: number; tamanho?: string; genero?: string }>
 }
 
 export function trocarTamanho(orderKeyPedido: string, troca: TrocaDeTamanho): Record<string, unknown> {
@@ -1345,28 +1348,39 @@ export function trocarTamanho(orderKeyPedido: string, troca: TrocaDeTamanho): Re
   const infantil = (t: string) => / ANOS$/.test(t)
 
   // Valida tudo antes de mexer.
-  const planos: Array<{ peca: PieceWithPhotos; n: number; tamanho: Tamanho }> = []
+  const planos: Array<{ peca: PieceWithPhotos; n: number; tamanho: Tamanho; genero: Genero | null }> = []
   const vistas = new Set<number>()
   for (const p of troca.pecas) {
     const n = Number(p?.n)
     if (!Number.isInteger(n) || n < 1 || n > pecas.length) throw new Error(`peça ${p?.n} não existe (o pedido tem ${pecas.length})`)
     if (vistas.has(n)) throw new Error(`peça ${n} repetida na troca`)
     vistas.add(n)
-    const tamanho = normalizeTamanho(String(p?.tamanho ?? ''))
-    if (!tamanho) throw new Error(`peça ${n}: tamanho "${p?.tamanho}" inválido (P, M, G, GG ou 2 a 12 ANOS)`)
     const peca = pecas[n - 1]
+    const temTamanho = p?.tamanho != null && String(p.tamanho).trim() !== ''
+    const temGenero = p?.genero != null && String(p.genero).trim() !== ''
+    if (!temTamanho && !temGenero) throw new Error(`peça ${n}: diga o tamanho, o genero ou os dois`)
+    const tamanho = temTamanho ? normalizeTamanho(String(p.tamanho)) : (peca.tamanho as Tamanho)
+    if (!tamanho) throw new Error(`peça ${n}: tamanho "${p?.tamanho}" inválido (P, M, G, GG ou 2 a 12 ANOS)`)
     if (infantil(peca.tamanho) !== infantil(tamanho)) throw new Error(`peça ${n}: ${peca.tamanho} → ${tamanho} troca adulto/infantil (muda o preço) — deixe para a equipe`)
-    planos.push({ peca, n, tamanho })
+    let genero = (peca.genero ?? null) as Genero | null
+    if (temGenero) {
+      const g = normalizeGenero(String(p.genero))
+      if (!g) throw new Error(`peça ${n}: genero "${p?.genero}" inválido (MASCULINO ou FEMININO)`)
+      if (peca.tipo === 'CAMISOLA' && g !== 'FEMININO') throw new Error(`peça ${n}: camisola não tem modelo masculino — deixe para a equipe`)
+      if (peca.tipo !== 'CAMISOLA') genero = g
+    }
+    planos.push({ peca, n, tamanho, genero })
   }
 
   const feitas: unknown[] = []
   for (const pl of planos) {
-    if (pl.peca.tamanho === pl.tamanho) {
-      feitas.push({ peca: pl.n, tamanho: pl.tamanho, igual: true })
+    const generoAntes = (pl.peca.genero ?? null) as Genero | null
+    if (pl.peca.tamanho === pl.tamanho && generoAntes === pl.genero) {
+      feitas.push({ peca: pl.n, molde: pl.peca.molde, igual: true })
       continue
     }
-    const nova = updatePiece(pl.peca.id, { tamanho: pl.tamanho })
-    feitas.push({ peca: pl.n, de: pl.peca.tamanho, para: pl.tamanho, molde: nova?.molde })
+    const nova = updatePiece(pl.peca.id, { tamanho: pl.tamanho, genero: pl.genero })
+    feitas.push({ peca: pl.n, de: pl.peca.molde, para: nova?.molde })
   }
 
   // Com prévia já mandada, a arte precisa ser refeita no molde novo: Editar, como no ajuste.
