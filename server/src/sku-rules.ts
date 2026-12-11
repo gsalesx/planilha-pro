@@ -123,6 +123,15 @@ function splitTokens(modelName: string, expected: number): string[] | null {
   return tokens.length === expected ? tokens : null
 }
 
+/** Tamanho que pode vir com o gênero colado (a variação da Shopee virou "P,M Masc" em
+ *  12/2026 nos kits com camisola). Tira o gênero do fim e normaliza o tamanho. */
+function tamanhoSemGenero(token: string): Tamanho | null {
+  const direto = normalizeTamanho(token)
+  if (direto) return direto
+  const sem = String(token || '').replace(/\s+(MASCULINO|MASC|FEMININO|FEM)\.?\s*$/i, '')
+  return sem === token ? null : normalizeTamanho(sem)
+}
+
 function parseCamisola(modelName: string): ParseResult {
   const tokens = splitTokens(modelName, 1)
   const tamanho = tokens && normalizeTamanho(tokens[0])
@@ -135,7 +144,7 @@ function parseCamisola(modelName: string): ParseResult {
 function parseCamisolaShort(modelName: string): ParseResult {
   const tokens = splitTokens(modelName, 2)
   const t1 = tokens && normalizeTamanho(tokens[0])
-  const t2 = tokens && normalizeTamanho(tokens[1])
+  const t2 = tokens && tamanhoSemGenero(tokens[1])
   if (!tokens || !t1 || !t2) {
     return {
       ok: false,
@@ -154,7 +163,7 @@ function parseCamisolaShort(modelName: string): ParseResult {
 function parseCamisolaConjunto(modelName: string): ParseResult {
   const tokens = splitTokens(modelName, 2)
   const t1 = tokens && normalizeTamanho(tokens[0])
-  const t2 = tokens && normalizeTamanho(tokens[1])
+  const t2 = tokens && tamanhoSemGenero(tokens[1])
   if (!tokens || !t1 || !t2) {
     return {
       ok: false,
@@ -171,7 +180,9 @@ function parseCamisolaConjunto(modelName: string): ParseResult {
 }
 
 function parseShort(modelName: string): ParseResult {
-  const tokens = splitTokens(modelName, 2)
+  const lidos = splitTokens(modelName, 2)
+  // Aceita a ordem trocada ("Masculino,G"), que também aparece na Shopee.
+  const tokens = lidos && !normalizeTamanho(lidos[0]) && normalizeGenero(lidos[0]) ? [lidos[1], lidos[0]] : lidos
   const tamanho = tokens && normalizeTamanho(tokens[0])
   const genero = tokens && normalizeGenero(tokens[1])
   if (!tokens || !tamanho || !genero) {
