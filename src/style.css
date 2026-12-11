@@ -5326,9 +5326,17 @@ table.sheet tbody tr.row-grupo-fim th {
 .conf-pedido-rotulo { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #3730a3; }
 .conf-pedido-id { font-size: 22px; font-weight: 800; letter-spacing: .02em; color: #1e1b4b; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; user-select: all; }
 .conf-usuario { font-size: 12px; color: #52525b; }
-.conf-resumo { background: #18181b; color: #fff; border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
-.conf-resumo-item { font-size: 17px; font-weight: 800; line-height: 1.25; overflow-wrap: anywhere; }
-.conf-resumo-fotos { font-size: 15px; font-weight: 700; color: #fde68a; }
+.conf-status { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.conf-status-rotulo { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #52525b; }
+.conf-status-linha { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.conf-status-pill { display: inline-block; border-radius: 10px; padding: 8px 16px; font-size: 26px; font-weight: 800; line-height: 1.15; box-shadow: inset 0 0 0 2px rgba(0,0,0,.12); overflow-wrap: anywhere; }
+.conf-status-pill.is-vazio { color: #71717a; box-shadow: inset 0 0 0 2px #d4d4d8; }
+.conf-status-pecas { font-size: 15px; font-weight: 700; color: #3f3f46; }
+.conf-resumo { background: #18181b; color: #fff; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.conf-resumo-item { display: flex; align-items: baseline; gap: 12px; line-height: 1.1; overflow-wrap: anywhere; }
+.conf-resumo-qtd { flex: 0 0 auto; font-size: 52px; font-weight: 900; color: #fde68a; font-variant-numeric: tabular-nums; }
+.conf-resumo-nome { min-width: 0; font-size: 30px; font-weight: 800; text-transform: uppercase; }
+.conf-resumo-fotos { font-size: 15px; font-weight: 700; color: #a1a1aa; }
 .conf-pecas { display: flex; flex-direction: column; gap: 6px; }
 .conf-peca { display: flex; align-items: center; gap: 6px; border: 1px solid #d4d4d8; border-radius: 10px; padding: 5px 6px 5px 10px; background: #fff; }
 .conf-peca.is-completa { background: #f0fdf4; }
@@ -5350,6 +5358,7 @@ table.sheet tbody tr.row-grupo-fim th {
 .conf-btn-ok.is-bloqueado { background: #e4e4e7; color: #3f3f46; }
 .conf-btn-erro { height: 48px; background: #dc2626; font-size: 17px; }
 .conf-btn-ok:disabled, .conf-btn-erro:disabled { opacity: .6; cursor: wait; }
+.conf-btn-pular { height: 44px; border: 2px solid #d4d4d8; border-radius: 12px; background: #fff; color: #3f3f46; font-size: 16px; font-weight: 800; }
 @media (max-width: 900px) {
   .conf-corpo { flex-direction: column; }
   .conf-previa { flex: 1 1 60%; }

@@ -4,6 +4,7 @@
  *
  * - ↓ / ↑ vai para o próximo / anterior cliente; ← / → passa as prévias do mesmo cliente.
  * - Enter = Concluído (etiqueta Correto no nome); E = Erro (etiqueta Erro no nome).
+ * - Espaço = Pular: vai para o próximo cliente sem mudar nada neste.
  * - Concluído só vale depois de ver todas as prévias do cliente; senão abre a
  *   primeira que falta.
  * - Esc fecha e volta para a planilha.
@@ -12,6 +13,7 @@
  * agrupadas pelo ID do pedido (linha principal + unidades filhas).
  */
 import { instalarGestos } from './gestos'
+import { STATUS_COLUMN_INDEX, findStatusOption } from './status'
 import type { CellImage, SheetData } from './types'
 
 export const CONF_COR_CORRETO = '#86efac'
@@ -38,6 +40,8 @@ interface Peca {
   orderKey: string
   produto: string
   modelo: string
+  /** status da linha (coluna F), como está na planilha */
+  status: string
   titulo: string
   fotos: number[]
 }
@@ -97,6 +101,7 @@ function montarClientes(o: ConferenciaOptions): { clientes: Cliente[]; inicio: n
       orderKey,
       produto: texto(row[COL_PRODUTO]) || 'Peça',
       modelo: texto(row[COL_MODELO]),
+      status: texto(row[STATUS_COLUMN_INDEX]),
       titulo: '',
       fotos: [],
     }
@@ -304,6 +309,7 @@ export function openConferencia(o: ConferenciaOptions): void {
 
   const fechar = () => {
     window.removeEventListener('keydown', onKey, true)
+    window.removeEventListener('keyup', onKeyUp, true)
     desligarGestos?.()
     overlay.remove()
   }
@@ -322,6 +328,7 @@ export function openConferencia(o: ConferenciaOptions): void {
         break
       case 'ArrowLeft': if (fi > 0) ir(ci, fi - 1); break
       case 'Enter': void marcar('ok'); break
+      case ' ': proximoCliente(); break
       case 'e': case 'E': void marcar('erro'); break
       case 'Escape': fechar(); break
       case '+': case '=': zoomNoCentro(1.25); break
@@ -331,7 +338,14 @@ export function openConferencia(o: ConferenciaOptions): void {
     }
     e.preventDefault()
   }
+  // Espaço num botão com foco também "clica" nele ao soltar a tecla; aqui Espaço é só Pular.
+  function onKeyUp(e: KeyboardEvent) {
+    if (e.key !== ' ' || document.querySelector('.modal-overlay')) return
+    e.preventDefault()
+    e.stopPropagation()
+  }
   window.addEventListener('keydown', onKey, true)
+  window.addEventListener('keyup', onKeyUp, true)
 
   function render() {
     const c = clientes[ci]
@@ -352,7 +366,7 @@ export function openConferencia(o: ConferenciaOptions): void {
     esq.appendChild(el('span', 'conf-topo-titulo', 'Prévia do pedido'))
     const dica = el('span', 'conf-dica')
     dica.innerHTML =
-      '<kbd>↑</kbd> <kbd>↓</kbd> cliente · <kbd>←</kbd> <kbd>→</kbd> prévias · <kbd>Enter</kbd> concluído · <kbd>E</kbd> erro · rodinha: zoom · arrastar: mover · <kbd>Esc</kbd> sair'
+      '<kbd>↑</kbd> <kbd>↓</kbd> cliente · <kbd>←</kbd> <kbd>→</kbd> prévias · <kbd>Enter</kbd> concluído · <kbd>E</kbd> erro · <kbd>Espaço</kbd> pular · rodinha: zoom · arrastar: mover · <kbd>Esc</kbd> sair'
     esq.appendChild(dica)
     const dir = el('div', 'conf-topo-dir')
     const pos = el('span')
@@ -449,8 +463,37 @@ export function openConferencia(o: ConferenciaOptions): void {
     cab.appendChild(idBox)
     if (c.usuario && c.usuario !== c.nome) cab.appendChild(el('span', 'conf-usuario', c.usuario))
 
+    // Status do pedido em destaque, com a cor da planilha. Peças com status diferentes
+    // aparecem cada uma com o seu, dizendo quais peças são.
+    const statusBox = el('div', 'conf-status')
+    statusBox.appendChild(el('span', 'conf-status-rotulo', 'Status'))
+    const porStatus = new Map<string, number[]>()
+    c.pecas.forEach((p, pi) => {
+      const lista = porStatus.get(p.status) ?? []
+      lista.push(pi + 1)
+      porStatus.set(p.status, lista)
+    })
+    for (const [st, nums] of porStatus) {
+      const opt = findStatusOption(st)
+      const pill = el('span', 'conf-status-pill', st || 'Sem status')
+      pill.style.background = st ? opt.color : '#f4f4f5'
+      pill.style.color = opt.textColor ?? '#18181b'
+      if (!st) pill.classList.add('is-vazio')
+      if (porStatus.size > 1) {
+        const linha = el('div', 'conf-status-linha')
+        linha.append(pill, el('span', 'conf-status-pecas', nums.length === 1 ? `Peça ${nums[0]}` : `Peças ${nums.join(', ')}`))
+        statusBox.appendChild(linha)
+      } else {
+        statusBox.appendChild(pill)
+      }
+    }
+
     const resumo = el('div', 'conf-resumo')
-    for (const it of c.itens) resumo.appendChild(el('span', 'conf-resumo-item', `${it.qtd}× ${it.nome}`))
+    for (const it of c.itens) {
+      const item = el('div', 'conf-resumo-item')
+      item.append(el('span', 'conf-resumo-qtd', String(it.qtd)), el('span', 'conf-resumo-nome', it.nome))
+      resumo.appendChild(item)
+    }
     resumo.appendChild(el('span', 'conf-resumo-fotos', `${plural(total, 'prévia', 'prévias')} para achar`))
 
     const lista = el('div', 'conf-pecas')
@@ -488,7 +531,7 @@ export function openConferencia(o: ConferenciaOptions): void {
     barra.appendChild(enchido)
     prog.append(progTxt, barra)
 
-    painel.append(cab, resumo, lista, prog)
+    painel.append(cab, statusBox, resumo, lista, prog)
     if (aviso) painel.appendChild(el('div', 'conf-aviso', aviso))
 
     const botoes = el('div', 'conf-botoes')
@@ -506,7 +549,11 @@ export function openConferencia(o: ConferenciaOptions): void {
     erro.type = 'button'
     erro.disabled = ocupado
     erro.addEventListener('click', () => void marcar('erro'))
-    botoes.append(ok, erro)
+    const pular = el('button', 'conf-btn-pular', 'Pular (Espaço)')
+    pular.type = 'button'
+    pular.title = 'Vai para o próximo cliente sem mudar nada neste'
+    pular.addEventListener('click', proximoCliente)
+    botoes.append(ok, erro, pular)
     painel.appendChild(botoes)
 
     corpo.append(previa, painel)
