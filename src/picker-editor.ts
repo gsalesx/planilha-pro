@@ -459,7 +459,7 @@ export async function abrirPickerEditor(
       origemRestauro = null
       limparHistoricoBorracha()
       desenhar()
-      if (usaSemFundo && modo === 'recorte') void carregarOrigemRestauro(fonte)
+      if (usaSemFundo && (modo === 'recorte' || modo === 'coracao')) void carregarOrigemRestauro(fonte)
     } catch {
       fonte = null
       if ((modo === 'recorte' || modo === 'coracao') && fonteRecorte === 'sem_fundo') {
@@ -917,8 +917,10 @@ export async function abrirPickerEditor(
     overlay.querySelectorAll<HTMLElement>('[data-so-face]').forEach((el) => {
       el.style.display = modo === 'face' ? '' : 'none'
     })
+    // Borracha em todos os formatos (no coração desde 12/2026: apagar sobra da foto,
+    // o que some mostra a cor de fundo do coração).
     overlay.querySelectorAll<HTMLElement>('[data-so-mascara]').forEach((el) => {
-      el.style.display = modo === 'recorte' || modo === 'face' ? '' : 'none'
+      el.style.display = modo === 'recorte' || modo === 'face' || modo === 'coracao' ? '' : 'none'
     })
     overlay.querySelectorAll<HTMLButtonElement>('[data-modo]').forEach((b) => {
       b.classList.toggle('ativo', b.dataset.modo === modo)
@@ -1045,7 +1047,9 @@ export async function abrirPickerEditor(
     // Borracha apaga sobra do PicWish (remove-fundo / face cutout) — não faz
     // sentido em cima da foto original (ainda com fundo), e salvar erraria:
     // aplicarBorracha sempre grava em sem_fundo_path.
-    if (fonteRecorte !== 'original') return true
+    // Exceção: no coração dá para apagar na foto original — o que some mostra a cor
+    // de fundo do coração; ao salvar, a foto editada vira a "sem fundo" (ver salvar).
+    if (fonteRecorte !== 'original' || modo === 'coracao') return true
     setStatus(
       modo === 'face'
         ? 'A borracha só funciona no face cutout — clique em "✂ Recortar rosto".'
@@ -1229,7 +1233,15 @@ export async function abrirPickerEditor(
     btn.disabled = true
     setStatus('Salvando…')
     try {
-      if ((modo === 'recorte' || modo === 'face') && editada) await aplicarBorracha()
+      if (modo === 'coracao' && editada && fonteRecorte === 'original') {
+        // Borracha na foto original do coração: a versão apagada sobe como a foto
+        // "sem fundo" e o coração passa a usá-la (o render só lê a borracha dali).
+        await aplicarBorracha()
+        fonteRecorte = 'sem_fundo'
+        temSemFundo = true
+      } else if (editada) {
+        await aplicarBorracha()
+      }
       await api(`${base}/ajuste`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
