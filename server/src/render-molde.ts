@@ -107,7 +107,8 @@ export function moldeConjuntoPlaceholder(molde: string): string {
 export const CANVAS_POR_MOLDE: Record<string, { w: number; h: number }> = {
   'P MASCULINO': { w: 9145, h: 5784 },
   'M MASCULINO': { w: 9145, h: 5784 },
-  'G MASCULINO': { w: 9259, h: 6140 },
+  // +2 cm na largura (236 px a 300 DPI, era 9259): saía pequeno na sublimação (pedido do dono, 11/12/2026).
+  'G MASCULINO': { w: 9495, h: 6140 },
   'GG MASCULINO': { w: 9277, h: 6382 },
   'P FEMININO': { w: 8859, h: 4963 },
   'M FEMININO': { w: 8859, h: 4963 },
