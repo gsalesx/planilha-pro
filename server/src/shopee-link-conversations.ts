@@ -287,9 +287,18 @@ export function getBuyerChatByToId(toId: number): ShopeeBuyerChatRow | undefined
   }
 }
 
-export function getBuyerChatByUsername(username: string): ShopeeBuyerChatRow | undefined {
+/**
+ * Conversa do comprador pelo nome da coluna E. Com `orderId`, se o nome não achar nada
+ * (o comprador trocou o nome na Shopee), procura a conversa que cita esse pedido.
+ */
+export function getBuyerChatByUsername(username: string, orderId = ''): ShopeeBuyerChatRow | undefined {
   const name = username.trim()
-  if (!name) return undefined
+  const pornome = name ? conversaPeloNome(name) : undefined
+  if (pornome) return pornome
+  return orderId ? conversaQueCitaOPedido(orderId) : undefined
+}
+
+function conversaPeloNome(name: string): ShopeeBuyerChatRow | undefined {
   // Primeiro a conversa que o chat sincronizou: tem o id exato e existe mesmo antes de o
   // cliente responder. O vínculo antigo fica de reserva.
   const guardada = conversaGuardadaDoComprador(name)
@@ -305,6 +314,45 @@ export function getBuyerChatByUsername(username: string): ShopeeBuyerChatRow | u
   return {
     toId: row.buyer_user_id,
     buyerUsername: row.buyer_username,
+    conversationId: row.conversation_id,
+    updatedAt: row.updated_at,
+  }
+}
+
+/**
+ * Conversa em que o pedido aparece (cartão do pedido ou chat aberto pela página do
+ * pedido). Reserva para o comprador que trocou o nome na Shopee: a coluna E fica com o
+ * nome da compra e a conversa passa a vir com o novo.
+ */
+function conversaQueCitaOPedido(orderId: string): ShopeeBuyerChatRow | undefined {
+  const sn = orderId.trim()
+  if (!/^[A-Za-z0-9]{6,}$/.test(sn)) return undefined
+  const like = `%${sn}%`
+  let row: { to_id: number; to_name: string; conversation_id: string; updated_at: number } | undefined
+  try {
+    row = db
+      .prepare(
+        `SELECT to_id, to_name, conversation_id, updated_at FROM shopee_chat_conversas
+         WHERE to_id > 0 AND conversation_id IN (
+           SELECT conversation_id FROM shopee_chat_mensagens
+           WHERE message_type = 'order' AND content_json LIKE ? AND json_valid(content_json)
+             AND json_extract(content_json, '$.order_sn') = ?
+           UNION
+           SELECT conversation_id FROM shopee_chat_mensagens
+           WHERE source_json LIKE ? AND json_valid(source_json)
+             AND json_extract(source_json, '$.order_sn') = ?
+         )
+         ORDER BY last_message_at DESC LIMIT 1`,
+      )
+      .get(like, sn, like, sn) as typeof row
+  } catch {
+    // Tabelas do chat ainda não criadas (banco novo).
+    return undefined
+  }
+  if (!row) return undefined
+  return {
+    toId: row.to_id,
+    buyerUsername: row.to_name,
     conversationId: row.conversation_id,
     updatedAt: row.updated_at,
   }

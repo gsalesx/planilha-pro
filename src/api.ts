@@ -532,10 +532,12 @@ export type MarketplaceChatHistory = {
 export async function fetchMarketplaceChatHistory(
   channel: MarketplaceChatChannel,
   username: string,
-  opts: { maxPages?: number } = {},
+  /** `orderId`: reserva quando o comprador trocou o nome na Shopee (acha a conversa pelo pedido). */
+  opts: { maxPages?: number; orderId?: string } = {},
 ): Promise<MarketplaceChatHistory> {
   const qs = new URLSearchParams({ username })
   if (opts.maxPages) qs.set('maxPages', String(opts.maxPages))
+  if (opts.orderId) qs.set('orderId', opts.orderId)
   return request(`${marketplaceApiPrefix(channel)}/chat-history?${qs}`)
 }
 
@@ -552,7 +554,7 @@ export async function sendMarketplaceChatMessage(
 
 export async function sendMarketplacePreview(
   channel: MarketplaceChatChannel,
-  opts: { username: string; workbookId: string; orderKey: string; col: number },
+  opts: { username: string; workbookId: string; orderKey: string; col: number; orderId?: string },
 ): Promise<{ ok: boolean; shopeeImageUrl?: string; imageUrl?: string }> {
   return request(`${marketplaceApiPrefix(channel)}/messages/send-preview`, {
     method: 'POST',
@@ -565,7 +567,7 @@ export async function sendMarketplacePreview(
 export async function sendMarketplaceTextToBuyer(
   channel: MarketplaceChatChannel,
   /** `aviso: 'prazo_previa'` = o servidor põe o texto do aviso de prazo da prévia. */
-  opts: { username: string; text?: string; aviso?: 'prazo_previa' },
+  opts: { username: string; text?: string; aviso?: 'prazo_previa'; orderId?: string },
 ): Promise<{ ok: boolean }> {
   return request(`${marketplaceApiPrefix(channel)}/messages/send-text-to-buyer`, {
     method: 'POST',

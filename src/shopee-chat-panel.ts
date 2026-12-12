@@ -1113,6 +1113,7 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
           onSend: async (item) => {
             await sendMarketplacePreview(channel, {
               username: order.buyerUsername,
+              orderId: order.orderId,
               workbookId: order.workbookId,
               orderKey: item.orderKey ?? order.orderKey,
               col: item.col,
@@ -1134,6 +1135,7 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
             await marcarComoPrevia()
             await sendMarketplaceTextToBuyer(channel, {
               username: order.buyerUsername,
+              orderId: order.orderId,
               aviso: 'prazo_previa',
             })
           },
@@ -1361,7 +1363,7 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
         text,
       })
       inputEl.value = ''
-      const recent = await fetchMarketplaceChatHistory(channel, order.buyerUsername, { maxPages: 1 })
+      const recent = await fetchMarketplaceChatHistory(channel, order.buyerUsername, { maxPages: 1, orderId: order.orderId })
       chatMeta = { conversationId: recent.chat.conversationId, toId: recent.chat.toId }
       paintMessages(mergeMessages(shownMessages, recent.messages), false)
     } catch (error) {
@@ -1384,14 +1386,14 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
   })
 
   try {
-    const recent = await fetchMarketplaceChatHistory(channel, order.buyerUsername, { maxPages: 1 })
+    const recent = await fetchMarketplaceChatHistory(channel, order.buyerUsername, { maxPages: 1, orderId: order.orderId })
     chatMeta = { conversationId: recent.chat.conversationId, toId: recent.chat.toId }
     paintMessages(recent.messages, false)
     syncSendState()
     inputEl.focus()
     if (recent.truncated) {
       messagesEl.insertAdjacentHTML('afterbegin', '<div class="shopee-chat-warn">Carregando mensagens antigas…</div>')
-      void fetchMarketplaceChatHistory(channel, order.buyerUsername)
+      void fetchMarketplaceChatHistory(channel, order.buyerUsername, { orderId: order.orderId })
         .then((full) => {
           paintMessages(mergeMessages(full.messages, shownMessages), true)
           if (full.truncated) {

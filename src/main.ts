@@ -951,6 +951,8 @@ async function sendPreviewForRow(row: number, photoCol: number, withMessage = fa
   const workbookId = currentWorkbookId
   const buyerUsername = cellText(sheet.rows[row] ?? [], BUYER_USERNAME_COL)
   if (!buyerUsername) return
+  // Reserva: se o comprador trocou o nome na Shopee, o servidor acha a conversa pelo pedido.
+  const orderId = cellText(sheet.rows[row] ?? [], 0)
 
   setStatusText('Enviando prévia...')
   try {
@@ -958,6 +960,7 @@ async function sendPreviewForRow(row: number, photoCol: number, withMessage = fa
     await withPollingPaused(async () => {
       await sendMarketplacePreview(channel, {
         username: buyerUsername,
+        orderId,
         workbookId,
         orderKey,
         col: photoCol,
@@ -975,7 +978,7 @@ async function sendPreviewForRow(row: number, photoCol: number, withMessage = fa
     })
     if (withMessage) {
       setStatusText('Enviando aviso de prazo...')
-      await sendMarketplaceTextToBuyer(channel, { username: buyerUsername, aviso: 'prazo_previa' })
+      await sendMarketplaceTextToBuyer(channel, { username: buyerUsername, orderId, aviso: 'prazo_previa' })
       setStatusText('Prévia + aviso de prazo enviados')
     }
   } catch (error) {

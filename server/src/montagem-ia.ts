@@ -566,7 +566,7 @@ async function montarPedido(
   if (pecas.some((p) => pecaTemFoto(p.id))) return { montado: false, motivo: 'já tem foto escolhida' }
 
   const username = (cells[MP_COL_USERNAME] ?? '').trim()
-  const chat = username ? getBuyerChatByUsername(username) : undefined
+  const chat = getBuyerChatByUsername(username, l.id)
   if (!chat) return { montado: false, motivo: 'chat do cliente não vinculado' }
   const { messages } = await fetchAllChatMessages(chat.conversationId, chat.toId, { maxPages: 6 })
   const desde = (criadoEmDoPedido(l.id) ?? Date.now() - 10 * 86_400_000) - 3 * 86_400_000
@@ -830,7 +830,7 @@ export function pendentesDoDia(data: string): unknown[] {
       modelo: cells[MP_COL_MODEL] ?? '',
       status: (cells[MP_COL_INTERNAL_STATUS] ?? '').trim(),
       unidades: chaves.length,
-      chatVinculado: Boolean(username && getBuyerChatByUsername(username)),
+      chatVinculado: Boolean(getBuyerChatByUsername(username, l.id)),
     })
   }
   return out
@@ -858,7 +858,7 @@ export function rascunhosParaRever(data: string): unknown[] {
     if (!pecas.some((p) => pecaTemFoto(p.id))) continue
     if (!soMontagemDaIa(l.order_key, pecas)) continue
     const username = (cells[MP_COL_USERNAME] ?? '').trim()
-    const chat = username ? getBuyerChatByUsername(username) : undefined
+    const chat = getBuyerChatByUsername(username, l.id)
     if (!chat) continue
     const montagem = db
       .prepare("SELECT criado_em FROM ia_montagens WHERE workbook_id = ? AND order_key = ? AND resultado = 'montado' ORDER BY id DESC LIMIT 1")
@@ -892,7 +892,7 @@ export async function conversaDoPedido(orderKey: string): Promise<Record<string,
   const pecas: PieceWithPhotos[] = []
   for (const chave of chavesDoPedido(orderKey)) pecas.push(...ensurePieces(SHOPEE_WORKBOOK_ID, chave).pieces)
   const username = (cells[MP_COL_USERNAME] ?? '').trim()
-  const chat = username ? getBuyerChatByUsername(username) : undefined
+  const chat = getBuyerChatByUsername(username, l.id)
   let mensagens: unknown[] = []
   if (chat) {
     const { messages } = await fetchAllChatMessages(chat.conversationId, chat.toId, { maxPages: 6 })

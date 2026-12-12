@@ -708,8 +708,45 @@ export function atualizarClientes(forcar = false): void {
          WHERE workbook_id = ? AND parent_key IS NULL
        ) WHERE u IS NOT NULL AND u != '' GROUP BY u`,
     ).run(caminho, caminhoCanal, SHOPEE_WORKBOOK_ID)
+    // Reserva: pedido citado na conversa com outro nome na coluna E (o comprador trocou o
+    // nome na Shopee) conta para o nome novo. Passo separado: numa consulta só com a de
+    // cima o SQLite levava 4 s; assim, ~0,1 s.
+    db.prepare(
+      `INSERT INTO shopee_chat_clientes (username, pedidos, em_cancelamento)
+       SELECT u, COUNT(*), SUM(canal = 'IN_CANCEL') FROM (
+         SELECT DISTINCT LOWER(TRIM(c.to_name)) AS u, o.id, TRIM(json_extract(o.row_json, ?)) AS canal
+         FROM (${SQL_PEDIDOS_CITADOS}) m
+         JOIN shopee_chat_conversas c ON c.conversation_id = m.conversation_id
+         JOIN orders o ON o.workbook_id = ? AND o.parent_key IS NULL AND o.id = m.sn
+         WHERE LOWER(TRIM(c.to_name)) != LOWER(TRIM(COALESCE(json_extract(o.row_json, ?), '')))
+       ) WHERE u != '' GROUP BY u
+       ON CONFLICT(username) DO UPDATE SET
+         pedidos = pedidos + excluded.pedidos,
+         em_cancelamento = em_cancelamento + excluded.em_cancelamento`,
+    ).run(caminhoCanal, SHOPEE_WORKBOOK_ID, caminho)
   })()
 }
+
+/**
+ * Número de pedido citado em cada conversa: o cartão do pedido (message_type 'order') e
+ * a origem da mensagem (o comprador abriu o chat pela página do pedido). É a reserva
+ * quando o comprador troca o nome na Shopee: a coluna E guarda o nome da compra e o chat
+ * passa a vir com o novo (caso fer070778 / 9b7qk0qnaa, pedido 261208CJM1DTMD).
+ */
+export const SQL_PEDIDOS_CITADOS = `
+  SELECT conversation_id, json_extract(content_json, '$.order_sn') AS sn FROM shopee_chat_mensagens
+  WHERE message_type = 'order' AND json_valid(content_json)
+  UNION
+  SELECT conversation_id, json_extract(source_json, '$.order_sn') AS sn FROM shopee_chat_mensagens
+  WHERE source_json LIKE '%order_sn%' AND json_valid(source_json)`
+
+/** O mesmo, só para uma conversa (usa o índice por conversation_id). */
+const SQL_PEDIDOS_CITADOS_NA_CONVERSA = `
+  SELECT json_extract(content_json, '$.order_sn') FROM shopee_chat_mensagens
+  WHERE conversation_id = ? AND message_type = 'order' AND json_valid(content_json)
+  UNION
+  SELECT json_extract(source_json, '$.order_sn') FROM shopee_chat_mensagens
+  WHERE conversation_id = ? AND source_json LIKE '%order_sn%' AND json_valid(source_json)`
 
 export interface PedidoDoComprador {
   orderKey: string
@@ -730,21 +767,29 @@ export interface PedidoDoComprador {
  * peças vira uma linha-mãe (parent_key nulo) e linhas-filhas; antes só a mãe vinha, e o
  * atendimento e a rotina achavam que o pedido tinha uma peça só. As peças de um mesmo
  * pedido ficam juntas, na ordem da planilha.
+ *
+ * Com `conversationId`, entram também os pedidos citados na conversa (cartão do pedido ou
+ * chat aberto pela página do pedido), mesmo com outro nome na coluna E: o comprador que
+ * troca o nome na Shopee não perde o vínculo com o pedido.
  */
-export function pedidosDoComprador(username: string): PedidoDoComprador[] {
+export function pedidosDoComprador(username: string, conversationId = ''): PedidoDoComprador[] {
   const nome = username.trim().toLowerCase()
-  if (!nome) return []
+  const conversa = conversationId.trim()
+  if (!nome && !conversa) return []
   const rows = db
     .prepare(
       `SELECT order_key, id, row_json, sheet_date, product_image_url, updated_at FROM (
          SELECT order_key, id, row_json, sheet_date, product_image_url, updated_at, position,
                 MAX(updated_at) OVER (PARTITION BY id) AS pedido_atualizado
          FROM orders
-         WHERE workbook_id = ? AND LOWER(TRIM(json_extract(row_json, ?))) = ?
+         WHERE workbook_id = ? AND (
+           (? != '' AND LOWER(TRIM(json_extract(row_json, ?))) = ?)
+           OR (? != '' AND id IN (${SQL_PEDIDOS_CITADOS_NA_CONVERSA}))
+         )
        )
        ORDER BY pedido_atualizado DESC, id, position, order_key LIMIT 80`,
     )
-    .all(SHOPEE_WORKBOOK_ID, `$[${MP_COL_USERNAME}]`, nome) as Array<{
+    .all(SHOPEE_WORKBOOK_ID, nome, `$[${MP_COL_USERNAME}]`, nome, conversa, conversa, conversa) as Array<{
     order_key: string
     id: string
     row_json: string

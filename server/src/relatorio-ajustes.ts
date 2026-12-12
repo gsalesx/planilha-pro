@@ -295,7 +295,7 @@ async function registrarFoto(
 /** Só texto/tipo/hora — sem nome nem endereço do comprador, que já estão no pedido. */
 async function gravarChatShopee(workbookId: string, orderKey: string, cells: string[]): Promise<boolean> {
   const username = (cells[MP_COL_USERNAME] ?? '').trim()
-  const chat = username ? getBuyerChatByUsername(username) : undefined
+  const chat = getBuyerChatByUsername(username, (cells[MP_COL_ORDER_ID] ?? '').trim())
   if (!chat) return false
   const { messages } = await fetchAllChatMessages(chat.conversationId, chat.toId, { maxPages: 10 })
   const mensagens = messages.map((m) => ({

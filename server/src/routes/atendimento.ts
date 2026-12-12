@@ -280,7 +280,7 @@ router.get('/atendimento/conversas/:id', requireAuth, (req, res) => {
     res.status(404).json({ error: 'Conversa não encontrada' })
     return
   }
-  const pedidos = pedidosDoComprador(conv.to_name)
+  const pedidos = pedidosDoComprador(conv.to_name, conv.conversation_id)
   // `pedidos` traz uma linha por peça; a contagem da conversa é por pedido.
   const numeros = new Set(pedidos.map((p) => p.orderId))
   const emCancelamento = new Set(pedidos.filter((p) => p.statusShopee === 'IN_CANCEL').map((p) => p.orderId)).size

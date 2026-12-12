@@ -573,7 +573,7 @@ router.get('/shopee/chat-history', requireAuth, async (req, res) => {
     res.status(400).json({ error: 'username obrigatório' })
     return
   }
-  const chat = getBuyerChatByUsername(username)
+  const chat = getBuyerChatByUsername(username, typeof req.query.orderId === 'string' ? req.query.orderId : '')
   if (!chat) {
     res.status(404).json({ error: 'Chat não vinculado para este username (col E)' })
     return
@@ -692,7 +692,7 @@ router.post('/shopee/messages/send-preview', requireAuth, async (req, res) => {
     res.status(400).json({ error: 'col inválida' })
     return
   }
-  const chat = getBuyerChatByUsername(username)
+  const chat = getBuyerChatByUsername(username, typeof req.body?.orderId === 'string' ? req.body.orderId : '')
   if (!chat) {
     res.status(404).json({ error: 'Chat não vinculado' })
     return
@@ -741,7 +741,7 @@ router.post('/shopee/messages/send-text-to-buyer', requireAuth, async (req, res)
     res.status(400).json({ error: 'username e text obrigatórios' })
     return
   }
-  const chat = getBuyerChatByUsername(username)
+  const chat = getBuyerChatByUsername(username, typeof req.body?.orderId === 'string' ? req.body.orderId : '')
   if (!chat) {
     res.status(404).json({ error: 'Chat não vinculado' })
     return
