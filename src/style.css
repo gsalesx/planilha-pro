@@ -2208,6 +2208,7 @@ body.shopee-chat-open {
 
 .shopee-chat-piece-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -2257,6 +2258,91 @@ body.shopee-chat-open {
 .shopee-chat-piece-copy-first:disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+/* "Copiar de outra peça" — escolhe a origem clicando numa peça/foto já pronta. */
+.shopee-chat-piece-copy-de,
+.shopee-chat-piece-copy-source,
+.shopee-chat-piece-photo-copy {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 11px;
+  color: #334155;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+.shopee-chat-piece-copy-de:hover,
+.shopee-chat-piece-photo-copy:hover {
+  border-color: #94a3b8;
+}
+.shopee-chat-piece-copy-de.is-armed,
+.shopee-chat-piece-photo-copy.is-armed {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+.shopee-chat-piece-copy-source {
+  display: none;
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #fff;
+  font-weight: 600;
+}
+.is-copiando-inteira .shopee-chat-piece-card:not(.is-copia-destino) .shopee-chat-piece-copy-source {
+  display: inline-block;
+}
+.is-copiando-inteira .shopee-chat-piece-card:not(.is-copia-destino),
+.is-copiando-foto .shopee-chat-piece-card {
+  outline: 2px dashed #93c5fd;
+  outline-offset: -2px;
+}
+.shopee-chat-piece-card.is-copia-destino {
+  outline: 2px solid #2563eb;
+  outline-offset: -2px;
+}
+.is-copiando-foto .shopee-chat-piece-slot:not(.is-copia-destino) img.shopee-chat-piece-thumb {
+  cursor: copy;
+  outline: 2px solid transparent;
+}
+.is-copiando-foto .shopee-chat-piece-slot:not(.is-copia-destino) img.shopee-chat-piece-thumb:hover {
+  outline-color: #2563eb;
+}
+.shopee-chat-piece-slot.is-copia-destino .shopee-chat-piece-thumb {
+  outline: 2px solid #2563eb;
+  opacity: 0.55;
+}
+.shopee-chat-copy-banner {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  font-size: 12px;
+}
+.shopee-chat-copy-banner[hidden] {
+  display: none;
+}
+.shopee-chat-copy-banner span {
+  flex: 1;
+}
+.shopee-chat-copy-cancel {
+  border: 1px solid #93c5fd;
+  background: #fff;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 11px;
+  padding: 3px 8px;
+  color: #1d4ed8;
 }
 
 .shopee-chat-piece-row {
@@ -2316,8 +2402,13 @@ body.shopee-chat-open {
 
 .shopee-chat-piece-photo-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   align-items: center;
+}
+.shopee-chat-piece-photo-actions .shopee-chat-piece-photo-copy {
+  order: 10;
+  flex: 1 0 100%;
 }
 
 .shopee-chat-piece-photo-pick {
@@ -4657,6 +4748,7 @@ table.sheet tbody tr.row-grupo-fim th {
   .shopee-chat-piece-crop-opt { min-height: 34px; padding: 4px 10px; font-size: 12px; }
   .shopee-chat-piece-delete { min-width: 40px; min-height: 40px; font-size: 16px; }
   .shopee-chat-piece-copy-first { min-height: 40px; padding: 4px 10px; font-size: 12px; }
+  .shopee-chat-piece-copy-de, .shopee-chat-piece-copy-source, .shopee-chat-piece-photo-copy { min-height: 40px; padding: 4px 10px; font-size: 12px; }
   .shopee-chat-piece-row select { min-height: 44px; }
   .shopee-chat-pieces-overlay-header .shopee-chat-piece-add,
   .shopee-chat-ajustar-todas { min-height: 40px; }

@@ -261,16 +261,119 @@ router.delete('/pieces/:id', requireAuth, (req, res) => {
   res.json({ ok: true })
 })
 
+type ImagemPeca = {
+  slot: number
+  mime: string
+  storage_path: string
+  crop: string
+  sem_fundo_path: string
+  composta_path: string
+  ajuste_json: string
+  u_width: number | null
+  origem_url: string
+}
+
+function apagarArquivos(caminhos: Array<string | null | undefined>): void {
+  for (const antigo of caminhos) {
+    if (!antigo) continue
+    try {
+      unlinkSync(antigo)
+    } catch {
+      // ignore
+    }
+  }
+}
+
 /**
- * POST /api/pieces/:id/copy-from/:sourceId — copia fotos (slots 1/2) + emoji1/emoji2 + cor da
- * peça de origem pra peça de destino. Usado quando o pedido tem N peças (ex.: camisola +
- * short) com as MESMAS fotos/emojis — copiar da 1ª peça em vez de escolher tudo de novo.
- * Não mexe em tipo/gênero/tamanho (cada peça mantém o seu).
+ * Copia UMA foto (slot de origem → slot de destino, podem ser diferentes) de uma peça pra
+ * outra, levando junto o que já foi feito nela: formato (crop), ajuste de enquadramento
+ * (ajuste_json/u_width), sem-fundo (PicWish, pago) e a composta pronta pro carimbo.
+ * Cada arquivo em disco ganha a SUA cópia: um DELETE futuro numa das peças não pode
+ * apagar o arquivo que a outra ainda usa. Retorna false se a origem não tem foto no slot.
+ *
+ * Confirmada (já baixada/ajustada) tem PRIORIDADE sobre pendente: uma foto pode ter sido
+ * ajustada no picker e ainda sobrar linha ÓRFÃ em piece_pending_photos de antes disso
+ * (bug: palomapancieri2910 — copiar trazia a foto crua sem o ajuste).
+ */
+function copiarFotoDaPeca(
+  sourceId: number,
+  slotOrigem: number,
+  targetId: number,
+  slotDestino: number,
+  now: number,
+): boolean {
+  const img = db
+    .prepare(
+      'SELECT slot, mime, storage_path, crop, sem_fundo_path, composta_path, ajuste_json, u_width, origem_url FROM piece_images WHERE piece_id = ? AND slot = ?',
+    )
+    .get(sourceId, slotOrigem) as ImagemPeca | undefined
+  const confirmada = img && existsSync(img.storage_path) ? img : null
+  const pendente = confirmada
+    ? undefined
+    : (db
+        .prepare('SELECT url, crop FROM piece_pending_photos WHERE piece_id = ? AND slot = ?')
+        .get(sourceId, slotOrigem) as { url: string; crop: string } | undefined)
+  if (!confirmada && !pendente) return false
+
+  const existente = db
+    .prepare('SELECT storage_path, sem_fundo_path, composta_path FROM piece_images WHERE piece_id = ? AND slot = ?')
+    .get(targetId, slotDestino) as { storage_path: string; sem_fundo_path: string; composta_path: string } | undefined
+  // A pendência do destino prevaleceria sobre a foto copiada na miniatura e no confirm.
+  db.prepare('DELETE FROM piece_pending_photos WHERE piece_id = ? AND slot = ?').run(targetId, slotDestino)
+
+  if (pendente) {
+    // Origem ainda sem download: copia só a referência da URL (o confirm baixa depois).
+    // Tira a foto confirmada antiga do destino — senão o "Ajustar" abria a foto velha.
+    if (existente) {
+      apagarArquivos([existente.storage_path, existente.sem_fundo_path, existente.composta_path])
+      db.prepare('DELETE FROM piece_images WHERE piece_id = ? AND slot = ?').run(targetId, slotDestino)
+    }
+    db.prepare(
+      `INSERT INTO piece_pending_photos (piece_id, slot, url, crop, updated_at) VALUES (?, ?, ?, ?, ?)`,
+    ).run(targetId, slotDestino, pendente.url, pendente.crop, now)
+    return true
+  }
+
+  const origem = confirmada!
+  const copiarArquivo = (caminho: string, sufixo: string): string => {
+    if (!caminho || !existsSync(caminho)) return ''
+    const ext = path.extname(caminho) || '.png'
+    const destino = path.join(imagesDir, `${sufixo}_${targetId}_${crypto.randomBytes(4).toString('hex')}${ext}`)
+    copyFileSync(caminho, destino)
+    return destino
+  }
+  const newPath = copiarArquivo(origem.storage_path, `piece_${slotDestino}`)
+  const newSemFundo = copiarArquivo(origem.sem_fundo_path, `semfundo_${slotDestino}`)
+  const newComposta = copiarArquivo(origem.composta_path, `composta_${slotDestino}`)
+  if (existente) apagarArquivos([existente.storage_path, existente.sem_fundo_path, existente.composta_path])
+  db.prepare(
+    `INSERT INTO piece_images
+       (piece_id, slot, file_name, mime, storage_path, crop, sem_fundo_path, composta_path, ajuste_json, u_width, origem_url, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(piece_id, slot) DO UPDATE SET
+       file_name = excluded.file_name, mime = excluded.mime, storage_path = excluded.storage_path,
+       crop = excluded.crop, sem_fundo_path = excluded.sem_fundo_path, composta_path = excluded.composta_path,
+       ajuste_json = excluded.ajuste_json, u_width = excluded.u_width, origem_url = excluded.origem_url,
+       updated_at = excluded.updated_at`,
+  ).run(
+    targetId, slotDestino, path.basename(origem.storage_path), origem.mime, newPath, origem.crop,
+    newSemFundo, newComposta, origem.ajuste_json, origem.u_width, origem.origem_url, now,
+  )
+  return true
+}
+
+/**
+ * POST /api/pieces/:id/copy-from/:sourceId — copia de outra peça pra esta.
+ * - Sem body: peça INTEIRA — fotos (slots 1/2, com ajustes) + emoji1/emoji2 + cor. Usado
+ *   quando o pedido tem N peças com as MESMAS fotos/emojis ("copiar da 1ª" / "copiar de…").
+ * - Body { slotOrigem, slotDestino }: só UMA foto com o ajuste dela, sem mexer em
+ *   emojis/cor (ex.: a foto 1 da camisola vira a foto 2 do short).
+ * Nunca mexe em tipo/gênero/tamanho (cada peça mantém o seu).
  */
 router.post('/pieces/:id/copy-from/:sourceId', requireAuth, (req, res) => {
   const targetId = Number(req.params.id)
   const sourceId = Number(req.params.sourceId)
-  if (!Number.isFinite(targetId) || !Number.isFinite(sourceId) || targetId === sourceId) {
+  if (!Number.isFinite(targetId) || !Number.isFinite(sourceId)) {
     res.status(400).json({ error: 'ids inválidos' })
     return
   }
@@ -282,104 +385,41 @@ router.post('/pieces/:id/copy-from/:sourceId', requireAuth, (req, res) => {
     return
   }
 
+  const slotOrigem = Number(req.body?.slotOrigem)
+  const slotDestino = Number(req.body?.slotDestino)
+  const soUmaFoto = req.body?.slotOrigem != null || req.body?.slotDestino != null
+  if (soUmaFoto) {
+    if (![1, 2].includes(slotOrigem) || ![1, 2].includes(slotDestino)) {
+      res.status(400).json({ error: 'slot inválido' })
+      return
+    }
+    if (sourceId === targetId && slotOrigem === slotDestino) {
+      res.status(400).json({ error: 'Origem e destino são a mesma foto' })
+      return
+    }
+    let copiou = false
+    db.transaction(() => {
+      copiou = copiarFotoDaPeca(sourceId, slotOrigem, targetId, slotDestino, nowMs())
+    })()
+    if (!copiou) {
+      res.status(404).json({ error: 'Essa peça não tem foto nesse lugar' })
+      return
+    }
+    res.json({ ok: true })
+    return
+  }
+
+  if (sourceId === targetId) {
+    res.status(400).json({ error: 'ids inválidos' })
+    return
+  }
   const now = nowMs()
-  const txn = db.transaction(() => {
+  db.transaction(() => {
     db.prepare(
       `UPDATE order_pieces SET emoji1 = ?, emoji2 = ?, cor = ?, source = 'manual', updated_at = ? WHERE id = ?`,
     ).run(source.emoji1, source.emoji2, source.cor, now, targetId)
-
-    // confirmadas (já baixadas/ajustadas) — PRIORIDADE sobre pendente: uma foto
-    // pode ter sido ajustada no picker (garantirFoto já baixou, piece_images tem
-    // composta/ajuste prontos) e ainda assim sobrar uma linha ÓRFÃ em
-    // piece_pending_photos de antes disso (bug irmão, corrigido em garantirFoto
-    // — picker.ts, 2026-07-30). Se ainda existir peça antiga com esse resíduo,
-    // copiar por "tem pendência?" primeiro pegava a URL crua da Shopee e IGNORAVA
-    // o ajuste já feito (bug: palomapancieri2910 — "copiar da 1ª" trazia a foto
-    // sem nenhum ajuste mesmo a origem já estando toda editada).
-    //
-    // ⚠️ Antes copiava só a foto ORIGINAL crua (storage_path) — o ajuste (dx/dy/
-    // rotation/width, u_width), o sem-fundo já removido (PicWish, chamada paga) e
-    // a composta pronta pro carimbo ficavam pra trás. Cada arquivo em disco (não
-    // só a linha do banco) precisa da sua PRÓPRIA cópia: os dois pieces guardam
-    // paths diferentes, e um DELETE futuro num dos dois não pode apagar o
-    // arquivo que o outro ainda usa.
-    const sourceImages = db
-      .prepare(
-        'SELECT slot, mime, storage_path, crop, sem_fundo_path, composta_path, ajuste_json, u_width, origem_url FROM piece_images WHERE piece_id = ?',
-      )
-      .all(sourceId) as Array<{
-        slot: number
-        mime: string
-        storage_path: string
-        crop: string
-        sem_fundo_path: string
-        composta_path: string
-        ajuste_json: string
-        u_width: number | null
-        origem_url: string
-      }>
-    const confirmedSlots = new Set(
-      sourceImages.filter((img) => existsSync(img.storage_path)).map((img) => img.slot),
-    )
-
-    // pendentes (ainda não baixadas) — só copia a referência de URL, sem download,
-    // e só pro slot que NÃO tem foto confirmada acima (senão perderia o ajuste).
-    const sourcePending = db
-      .prepare('SELECT slot, url, crop FROM piece_pending_photos WHERE piece_id = ?')
-      .all(sourceId) as Array<{ slot: number; url: string; crop: string }>
-    for (const p of sourcePending) {
-      if (confirmedSlots.has(p.slot)) continue
-      db.prepare(
-        `INSERT INTO piece_pending_photos (piece_id, slot, url, crop, updated_at)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(piece_id, slot) DO UPDATE SET
-           url = excluded.url, crop = excluded.crop, updated_at = excluded.updated_at`,
-      ).run(targetId, p.slot, p.url, p.crop, now)
-    }
-
-    const copiarArquivo = (origem: string, sufixo: string): string => {
-      if (!origem || !existsSync(origem)) return ''
-      const ext = path.extname(origem) || '.png'
-      const destino = path.join(imagesDir, `${sufixo}_${targetId}_${crypto.randomBytes(4).toString('hex')}${ext}`)
-      copyFileSync(origem, destino)
-      return destino
-    }
-    for (const img of sourceImages) {
-      if (!confirmedSlots.has(img.slot)) continue
-      const fileName = path.basename(img.storage_path)
-      const newPath = copiarArquivo(img.storage_path, `piece_${img.slot}`)
-      const newSemFundo = copiarArquivo(img.sem_fundo_path, `semfundo_${img.slot}`)
-      const newComposta = copiarArquivo(img.composta_path, `composta_${img.slot}`)
-
-      const existingTarget = db
-        .prepare('SELECT storage_path, sem_fundo_path, composta_path FROM piece_images WHERE piece_id = ? AND slot = ?')
-        .get(targetId, img.slot) as { storage_path: string; sem_fundo_path: string; composta_path: string } | undefined
-      if (existingTarget) {
-        for (const antigo of [existingTarget.storage_path, existingTarget.sem_fundo_path, existingTarget.composta_path]) {
-          if (!antigo) continue
-          try {
-            unlinkSync(antigo)
-          } catch {
-            // ignore
-          }
-        }
-      }
-      db.prepare(
-        `INSERT INTO piece_images
-           (piece_id, slot, file_name, mime, storage_path, crop, sem_fundo_path, composta_path, ajuste_json, u_width, origem_url, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(piece_id, slot) DO UPDATE SET
-           file_name = excluded.file_name, mime = excluded.mime, storage_path = excluded.storage_path,
-           crop = excluded.crop, sem_fundo_path = excluded.sem_fundo_path, composta_path = excluded.composta_path,
-           ajuste_json = excluded.ajuste_json, u_width = excluded.u_width, origem_url = excluded.origem_url,
-           updated_at = excluded.updated_at`,
-      ).run(
-        targetId, img.slot, fileName, img.mime, newPath, img.crop,
-        newSemFundo, newComposta, img.ajuste_json, img.u_width, img.origem_url, now,
-      )
-    }
-  })
-  txn()
+    for (const slot of [1, 2]) copiarFotoDaPeca(sourceId, slot, targetId, slot, now)
+  })()
 
   res.json({ ok: true })
 })

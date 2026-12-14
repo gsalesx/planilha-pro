@@ -515,15 +515,128 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
 
   piecesToggleBtn.addEventListener('click', () => piecesOverlayEl.classList.add('open'))
   piecesCloseBtn.addEventListener('click', () => {
+    cancelarCopia()
     armed = null
     messagesEl.classList.remove('shopee-chat-picking')
     piecesOverlayEl.classList.remove('open')
   })
 
   let armed: { pieceId: number; slot: 1 | 2 } | null = null
+  /**
+   * Modo "copiar de outra peça" (mesma ideia do "Escolher da conversa", só que a origem é
+   * uma peça já pronta deste pedido). slot = 1|2: copia só UMA foto, com o ajuste dela, pra
+   * esse slot — clica na miniatura de origem. slot = null: copia a peça INTEIRA (fotos,
+   * ajustes, emojis e cor) — clica em "copiar desta" no card de origem.
+   */
+  let copiando: { pieceId: number; slot: 1 | 2 | null } | null = null
+
+  function iniciarCopia(pieceId: number, slot: 1 | 2 | null): void {
+    const mesmo = copiando && copiando.pieceId === pieceId && copiando.slot === slot
+    copiando = mesmo ? null : { pieceId, slot }
+    if (copiando && armed) {
+      armed = null
+      messagesEl.classList.remove('shopee-chat-picking')
+      renderPieceButtons()
+    }
+    aplicarModoCopia()
+  }
+
+  function cancelarCopia(): void {
+    if (!copiando) return
+    copiando = null
+    aplicarModoCopia()
+  }
+
+  /** Só troca classes e o aviso — não recria os cards (fica valendo depois de loadPieces()). */
+  function aplicarModoCopia(): void {
+    if (copiando && !piecesEl.querySelector(`.shopee-chat-piece-card[data-piece-id="${copiando.pieceId}"]`)) {
+      copiando = null
+    }
+    piecesEl.classList.toggle('is-copiando-foto', copiando?.slot != null)
+    piecesEl.classList.toggle('is-copiando-inteira', copiando != null && copiando.slot == null)
+    piecesEl.querySelectorAll<HTMLElement>('.shopee-chat-piece-card').forEach((card) => {
+      card.classList.toggle('is-copia-destino', Number(card.dataset.pieceId) === copiando?.pieceId)
+    })
+    piecesEl.querySelectorAll<HTMLElement>('.shopee-chat-piece-slot').forEach((slotEl) => {
+      const alvo =
+        copiando?.slot != null &&
+        Number(slotEl.dataset.pieceId) === copiando.pieceId &&
+        Number(slotEl.dataset.slot) === copiando.slot
+      slotEl.classList.toggle('is-copia-destino', alvo)
+    })
+    piecesEl.querySelectorAll<HTMLButtonElement>('.shopee-chat-piece-photo-copy').forEach((btn) => {
+      const ativo =
+        copiando?.slot != null &&
+        Number(btn.dataset.pieceId) === copiando.pieceId &&
+        Number(btn.dataset.slot) === copiando.slot
+      btn.classList.toggle('is-armed', ativo)
+      btn.textContent = ativo ? 'Clique na foto de origem…' : '⧉ De outra peça'
+    })
+    piecesEl.querySelectorAll<HTMLButtonElement>('.shopee-chat-piece-copy-de').forEach((btn) => {
+      const ativo = copiando != null && copiando.slot == null && Number(btn.dataset.pieceId) === copiando.pieceId
+      btn.classList.toggle('is-armed', ativo)
+      btn.textContent = ativo ? 'Escolha a peça de origem…' : '📋 copiar de…'
+    })
+    const aviso = piecesEl.querySelector<HTMLElement>('.shopee-chat-copy-banner')
+    if (!aviso) return
+    if (!copiando) {
+      aviso.hidden = true
+      return
+    }
+    const card = piecesEl.querySelector<HTMLElement>(`.shopee-chat-piece-card[data-piece-id="${copiando.pieceId}"]`)
+    const nome = card?.querySelector('.shopee-chat-piece-molde')?.textContent?.trim() || 'esta peça'
+    const texto =
+      copiando.slot != null
+        ? `Copiando para a <b>Foto ${copiando.slot}</b> de <b>${escapeHtml(nome)}</b>: clique numa foto pronta (vai com o ajuste dela).`
+        : `Copiando para <b>${escapeHtml(nome)}</b>: clique em <b>copiar desta</b> na peça pronta (fotos, ajustes, emojis e cor).`
+    aviso.innerHTML = `<span>${texto}</span><button type="button" class="shopee-chat-copy-cancel">Cancelar</button>`
+    aviso.hidden = false
+    aviso.querySelector<HTMLButtonElement>('.shopee-chat-copy-cancel')!.onclick = () => cancelarCopia()
+  }
+
+  async function executarCopia(sourceId: number, slotOrigem: 1 | 2 | null): Promise<void> {
+    const alvo = copiando
+    if (!alvo) return
+    if (alvo.slot != null && slotOrigem == null) return
+    copiando = null
+    aplicarModoCopia()
+    try {
+      if (alvo.slot != null && slotOrigem != null) {
+        await copyPieceFrom(alvo.pieceId, sourceId, { slotOrigem, slotDestino: alvo.slot })
+      } else {
+        await copyPieceFrom(alvo.pieceId, sourceId)
+      }
+    } catch (error) {
+      alert(`Falha ao copiar: ${(error as Error).message}`)
+    }
+    void loadPieces()
+  }
+
+  // Ligado 1x (piecesEl não é recriado): clique na miniatura de origem / "copiar desta".
+  piecesEl.addEventListener('click', (e) => {
+    if (!copiando) return
+    const alvoEl = e.target as HTMLElement
+    const inteira = alvoEl.closest<HTMLButtonElement>('.shopee-chat-piece-copy-source')
+    if (inteira && copiando.slot == null) {
+      e.preventDefault()
+      e.stopPropagation()
+      void executarCopia(Number(inteira.dataset.pieceId), null)
+      return
+    }
+    const thumb = alvoEl.closest<HTMLElement>('img.shopee-chat-piece-thumb')
+    const slotEl = thumb?.closest<HTMLElement>('.shopee-chat-piece-slot')
+    if (!thumb || !slotEl || copiando.slot == null) return
+    const sourceId = Number(slotEl.dataset.pieceId)
+    const slotOrigem = Number(slotEl.dataset.slot) as 1 | 2
+    if (sourceId === copiando.pieceId && slotOrigem === copiando.slot) return
+    e.preventDefault()
+    e.stopPropagation()
+    void executarCopia(sourceId, slotOrigem)
+  }, true)
 
   function armSlot(pieceId: number, slot: 1 | 2): void {
     armed = armed && armed.pieceId === pieceId && armed.slot === slot ? null : { pieceId, slot }
+    if (armed) cancelarCopia()
     messagesEl.classList.toggle('shopee-chat-picking', armed != null)
     // Fecha a gaveta de peças pra liberar o chat na hora de clicar na foto certa.
     if (armed) piecesOverlayEl.classList.remove('open')
@@ -540,7 +653,14 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
     })
   }
 
+  /** Peças carregadas por último (pra saber se há outra foto pronta de onde copiar). */
+  let pecasAtuais: OrderPiece[] = []
+  let totalPecas = 0
+
   function pieceCardHtml(piece: OrderPiece, firstPieceId: number | null, rotuloLocal?: string): string {
+    /** Tem foto em outro lugar do pedido (outra peça, ou o outro slot desta)? */
+    const podeCopiarFoto = (slot: 1 | 2): boolean =>
+      pecasAtuais.some((p) => ([1, 2] as const).some((s) => p.photos[s] && !(p.id === piece.id && s === slot)))
     const showGenero = piece.tipo !== 'CAMISOLA'
     const generoOpts = (['MASCULINO', 'FEMININO'] as PecaGenero[])
       .map((g) => `<option value="${g}"${piece.genero === g ? ' selected' : ''}>${g === 'MASCULINO' ? 'Masculino' : 'Feminino'}</option>`)
@@ -592,10 +712,15 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
         ? `<button type="button" class="shopee-chat-piece-photo-remove" data-piece-id="${piece.id}" data-slot="${slot}" title="Remover">×</button>`
         : ''
       return `
-        <div class="shopee-chat-piece-slot">
+        <div class="shopee-chat-piece-slot" data-piece-id="${piece.id}" data-slot="${slot}">
           ${thumb}
           <div class="shopee-chat-piece-photo-actions">
             <button type="button" class="shopee-chat-piece-photo-pick" data-piece-id="${piece.id}" data-slot="${slot}">Escolher da conversa</button>
+            ${
+              podeCopiarFoto(slot)
+                ? `<button type="button" class="shopee-chat-piece-photo-copy" data-piece-id="${piece.id}" data-slot="${slot}" title="Copiar uma foto já pronta de outra peça, com o ajuste dela">⧉ De outra peça</button>`
+                : ''
+            }
             <label class="shopee-chat-piece-photo-upload" title="Subir foto de arquivo (ex.: cliente mandou link do Drive)">
               📤
               <input type="file" accept="image/*" class="shopee-chat-piece-photo-upload-input" data-piece-id="${piece.id}" data-slot="${slot}" hidden />
@@ -621,6 +746,12 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
           ${
             firstPieceId != null
               ? `<button type="button" class="shopee-chat-piece-copy-first" data-piece-id="${piece.id}" data-source-id="${firstPieceId}" title="Copiar fotos, ajustes, emojis e cor da 1ª peça">📋 copiar da 1ª</button>`
+              : ''
+          }
+          ${
+            totalPecas > 1
+              ? `<button type="button" class="shopee-chat-piece-copy-de" data-piece-id="${piece.id}" title="Escolher de qual peça pronta copiar fotos, ajustes, emojis e cor">📋 copiar de…</button>
+                 <button type="button" class="shopee-chat-piece-copy-source" data-piece-id="${piece.id}" title="Copiar esta peça inteira pra peça escolhida">⬇ copiar desta</button>`
               : ''
           }
           <button type="button" class="shopee-chat-piece-delete" data-piece-id="${piece.id}" title="Remover peça">🗑</button>
@@ -786,6 +917,14 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
           btn.disabled = false
         }
       })
+    })
+    piecesEl.querySelectorAll<HTMLButtonElement>('.shopee-chat-piece-copy-de').forEach((btn) => {
+      btn.addEventListener('click', () => iniciarCopia(Number(btn.dataset.pieceId), null))
+    })
+    piecesEl.querySelectorAll<HTMLButtonElement>('.shopee-chat-piece-photo-copy').forEach((btn) => {
+      btn.addEventListener('click', () =>
+        iniciarCopia(Number(btn.dataset.pieceId), Number(btn.dataset.slot) as 1 | 2),
+      )
     })
     piecesEl.querySelectorAll<HTMLButtonElement>('.shopee-chat-piece-delete').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -1246,6 +1385,8 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
   async function loadPieces(): Promise<void> {
     try {
       const data = await getOrderPieces(order.workbookId, order.orderKey)
+      pecasAtuais = data.pieces
+      totalPecas = data.pieces.length
       const firstId = data.pieces[0]?.id ?? null
       const cards = cardsComSeparadores(data.pieces, firstId)
       const failedHint = data.autoFailed
@@ -1253,6 +1394,7 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
         : ''
       piecesEl.innerHTML = `
         ${failedHint}
+        <div class="shopee-chat-copy-banner" hidden></div>
         <div class="shopee-chat-pieces-list">${cards}</div>
         <div class="shopee-chat-pieces-confirm-bar">${confirmBarHtml(data.pieces)}</div>
       `
@@ -1261,6 +1403,7 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
       bindPieceCards()
       bindConfirmBar(data.pieces)
       renderPieceButtons()
+      aplicarModoCopia()
       updatePiecesToggleLabel(data)
       montarFilaAjuste(data.pieces)
     } catch (error) {
@@ -1321,6 +1464,10 @@ export async function openShopeeChatPanel(order: ShopeeChatOrderInfo): Promise<v
 
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
+      if (copiando) {
+        cancelarCopia()
+        return
+      }
       close()
       document.removeEventListener('keydown', onKey)
     }

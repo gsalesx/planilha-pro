@@ -807,10 +807,19 @@ export async function setPiecePhotoCrop(
   })
 }
 
-/** Copia fotos (slots 1/2) + emoji1/emoji2 de `sourceId` pra `pieceId` — não mexe em
- * tipo/gênero/tamanho/cor (cada peça mantém o seu). */
-export async function copyPieceFrom(pieceId: number, sourceId: number): Promise<{ ok: boolean }> {
-  return request(`/pieces/${pieceId}/copy-from/${sourceId}`, { method: 'POST' })
+/** Copia de `sourceId` pra `pieceId`. Sem `fotos`: peça inteira (fotos com ajustes +
+ * emoji1/emoji2 + cor). Com `fotos`: só aquela foto, com o ajuste dela, sem mexer em
+ * emojis/cor. Nunca mexe em tipo/gênero/tamanho (cada peça mantém o seu). */
+export async function copyPieceFrom(
+  pieceId: number,
+  sourceId: number,
+  fotos?: { slotOrigem: 1 | 2; slotDestino: 1 | 2 },
+): Promise<{ ok: boolean }> {
+  return request(`/pieces/${pieceId}/copy-from/${sourceId}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(fotos ?? {}),
+  })
 }
 
 /* ===========================================================
