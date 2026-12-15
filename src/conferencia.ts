@@ -22,6 +22,7 @@ export const CONF_COR_ERRO = '#fca5a5'
 const COL_ID = 0
 const COL_PRODUTO = 1
 const COL_MODELO = 2
+const COL_QTD = 3
 const COL_USUARIO = 4
 const COL_NOME = 6
 
@@ -96,36 +97,44 @@ function montarClientes(o: ConferenciaOptions): { clientes: Cliente[]; inicio: n
     if (!c.nome) c.nome = texto(row[COL_NOME])
     if (!c.usuario) c.usuario = texto(row[COL_USUARIO])
     c.orderKeys.push(orderKey)
-    const pi = c.pecas.length
-    const peca: Peca = {
-      orderKey,
-      produto: texto(row[COL_PRODUTO]) || 'Peça',
-      modelo: texto(row[COL_MODELO]),
-      status: texto(row[STATUS_COLUMN_INDEX]),
-      titulo: '',
-      fotos: [],
-    }
     const imgs = o.photoCols
       .map((col) => ({ col, img: sheet.images[`${r}:${col}`] }))
       .filter((x) => x.img && (x.img.url || x.img.blob))
-    if (imgs.length === 0) {
-      // Peça sem prévia ainda conta: aparece como "sem prévia" para não passar batido.
-      peca.fotos.push(c.fotos.length)
-      c.fotos.push({ peca: pi, lado: 0, ladosNaPeca: 1, src: '', chave: `${orderKey}#vazia` })
-    } else {
-      imgs.forEach((x, k) => {
-        if (o.startRow === r && o.startCol === x.col) inicioFoto = c!.fotos.length
-        peca.fotos.push(c!.fotos.length)
-        c!.fotos.push({
-          peca: pi,
-          lado: k,
-          ladosNaPeca: imgs.length,
-          src: o.imageSrc(x.img!),
-          chave: `${orderKey}#${x.col}`,
+    // Linha com Qnt 2+ (peça adicionada na mão na mesma linha) são várias peças: as
+    // prévias da linha se dividem entre elas, em ordem. Qnt 1 = uma peça com todas as
+    // prévias da linha (ex.: CAMISOLA + SHORT numa linha só).
+    const qtd = Math.min(20, Math.max(1, Math.floor(Number(texto(row[COL_QTD]))) || 1))
+    const porPeca = Math.max(1, Math.ceil(imgs.length / qtd))
+    for (let u = 0; u < qtd; u++) {
+      const pi = c.pecas.length
+      const peca: Peca = {
+        orderKey,
+        produto: texto(row[COL_PRODUTO]) || 'Peça',
+        modelo: texto(row[COL_MODELO]),
+        status: texto(row[STATUS_COLUMN_INDEX]),
+        titulo: '',
+        fotos: [],
+      }
+      const minhas = imgs.slice(u * porPeca, (u + 1) * porPeca)
+      if (minhas.length === 0) {
+        // Peça sem prévia ainda conta: aparece como "sem prévia" para não passar batido.
+        peca.fotos.push(c.fotos.length)
+        c.fotos.push({ peca: pi, lado: 0, ladosNaPeca: 1, src: '', chave: `${orderKey}#vazia${u}` })
+      } else {
+        minhas.forEach((x, k) => {
+          if (o.startRow === r && o.startCol === x.col) inicioFoto = c!.fotos.length
+          peca.fotos.push(c!.fotos.length)
+          c!.fotos.push({
+            peca: pi,
+            lado: k,
+            ladosNaPeca: minhas.length,
+            src: o.imageSrc(x.img!),
+            chave: `${orderKey}#${x.col}`,
+          })
         })
-      })
+      }
+      c.pecas.push(peca)
     }
-    c.pecas.push(peca)
   }
   for (const c of clientes) {
     if (!c.nome) c.nome = c.usuario || c.id
