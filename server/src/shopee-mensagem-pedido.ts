@@ -45,7 +45,7 @@ export const TEXTO_PADRAO_DA_MENSAGEM = [
   '',
   '⚠️ Evite fotos de baixa qualidade ou com o rosto cortado.',
   '',
-  '📦 Enviamos a prévia aqui no chat para você aprovar. Prazo de produção: até 5 dias úteis.',
+  '📦 Enviamos a prévia aqui no chat para você aprovar. Prazo de produção: até 10 dias úteis.',
 ].join('\n')
 
 /** 0 = sem limite por dia (decisão do usuário em 03/12/2026). Dá para pôr um teto na tela. */
